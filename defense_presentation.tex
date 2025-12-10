@@ -1,0 +1,1634 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+
+% === Protection against abntex2cite commands from shared aux files ===
+% These dummy definitions prevent errors when dissertation aux files are present
+\providecommand{\bibciteEXPL}[2]{}
+\providecommand{\bibciteIMPL}[2]{}
+\providecommand{\bibciteYEAR}[2]{}
+\providecommand{\bibciteFULL}[2]{}
+\providecommand{\bibciteURL}[2]{}
+
+% === Theme and Colors ===
+\usetheme{Madrid}
+\usecolortheme{whale}
+
+% Custom IMPA-inspired colors
+\definecolor{impaBlue}{RGB}{0,83,155}
+\definecolor{impaLightBlue}{RGB}{70,130,180}
+\definecolor{impaGray}{RGB}{100,100,100}
+\definecolor{highlightRed}{RGB}{192,0,0}
+\definecolor{highlightGreen}{RGB}{0,128,0}
+\definecolor{accentOrange}{RGB}{230,159,0}
+
+\setbeamercolor{structure}{fg=impaBlue}
+\setbeamercolor{palette primary}{bg=impaBlue,fg=white}
+\setbeamercolor{palette secondary}{bg=impaLightBlue,fg=white}
+\setbeamercolor{frametitle}{bg=impaBlue,fg=white}
+\setbeamercolor{title}{fg=impaBlue}
+\setbeamercolor{block title}{bg=impaBlue,fg=white}
+\setbeamercolor{block body}{bg=impaBlue!10}
+\setbeamercolor{alerted text}{fg=highlightRed}
+
+% === Packages ===
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{mathtools}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{tikz}
+\usetikzlibrary{arrows,shapes,positioning,calc}
+\usepackage{algorithm}
+\usepackage{algorithmic}
+\usepackage{xcolor}
+\usepackage{hyperref}
+
+% === Math Commands ===
+\DeclareMathOperator*{\argmax}{arg\,max}
+\DeclareMathOperator*{\argmin}{arg\,min}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\Prob}{\mathbb{P}}
+
+% === Presentation Settings ===
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{footline}[frame number]
+
+% Adjust itemize spacing
+\setlength{\leftmargini}{1.5em}
+
+% === Title Information ===
+\title[CRL for Dynamic Factor Specification]{Causal Reinforcement Learning for\\[0.2em] Dynamic Factor Momentum Specification\\[0.2em] in Brazilian Debenture Markets}
+
+\author[R. Coelho]{Raphael Rodrigues Coelho}
+
+\institute[IMPA]{
+  Instituto Nacional de Matemática Pura e Aplicada\\[0.3em]
+  \footnotesize Advisors: Roberto Imbuzeiro Oliveira \& Thiago Rodrigo Ramos
+}
+
+\date{Dissertation Defense\\December 2025}
+
+% === Begin Document ===
+\begin{document}
+
+% -----------------------------------------------------------------------------
+% TITLE SLIDE
+% -----------------------------------------------------------------------------
+\begin{frame}[plain]
+  \titlepage
+\end{frame}
+
+% -----------------------------------------------------------------------------
+% OUTLINE
+% -----------------------------------------------------------------------------
+\begin{frame}{Outline}
+  \tableofcontents
+\end{frame}
+
+% =============================================================================
+\section{Motivation}
+% =============================================================================
+
+% -----------------------------------------------------------------------------
+\begin{frame}{The Challenge of Factor Specification}
+  \begin{center}
+    \textbf{Key Question:} How should practitioners choose momentum parameters?
+  \end{center}
+  
+  \vspace{1em}
+  
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \textbf{Traditional Approach}
+      \begin{itemize}
+        \item Fixed specifications from backtests
+        \item 21-day momentum, 21-day horizon
+        \item Industry standard for decades
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \textbf{The Problem}
+      \begin{itemize}
+        \item Markets are \alert{non-stationary}
+        \item Optimal specification \textit{changes} over time
+        \item No theoretical guidance on when
+      \end{itemize}
+    \end{column}
+  \end{columns}
+  
+  \vspace{1em}
+  
+  \begin{block}{Empirical Evidence (IDEX CDI, 2024)}
+    \begin{center}
+      \textbf{91\%} difference between best and worst fixed specification\\[0.3em]
+      \footnotesize Best: mom\_w21\_h63 (loss = 0.00846) \quad vs. \quad Worst: mom\_w10\_h10 (loss = 0.01498)
+    \end{center}
+  \end{block}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Regime-Dependent Optimal Specifications}
+  
+  \begin{center}
+    \textbf{Which momentum window worked best?}
+  \end{center}
+  
+  \vspace{0.5em}
+  
+  \begin{table}[h]
+    \centering
+    \begin{tabular}{lcc}
+      \toprule
+      \textbf{Period} & \textbf{Market Regime} & \textbf{Best Momentum} \\
+      \midrule
+      Q1-Q2 2020 & COVID volatility spike & 10-day \\
+      H2 2021 & Strong recovery trend & 42-day \\
+      2022 & Rate hiking cycle & 21-day \\
+      2024 & Stabilization & Variable \\
+      \bottomrule
+    \end{tabular}
+  \end{table}
+  
+  \vspace{1em}
+  
+  \begin{alertblock}{Central Insight}
+    No single specification dominates the market conditions.
+    
+    \vspace{0.3em}
+    \textbf{Research Question:} Can we \textit{learn} which specification to use given current market state?
+  \end{alertblock}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Why Brazilian Debentures?}
+
+  \begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+      \textbf{Market Characteristics}
+      \begin{itemize}
+        \item \textbf{IDEX CDI Index:} 607 securities
+        \item \textbf{CDI-indexed:} Daily floating rate
+        \item Eliminates duration risk
+        \item Credit spread drives returns
+      \end{itemize}
+      
+      \vspace{0.5em}
+      
+      \textbf{Why Ideal for Testing}
+      \begin{itemize}
+        \item Sufficient liquidity for systematic strategies
+        \item Frequent regime changes
+        \item Clean daily pricing
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.5\textwidth}
+      \textbf{Data Coverage}
+      \begin{itemize}
+        \item \textbf{Period:} Jan 2019 -- Sep 2025
+        \item \textbf{Trading days:} 1,712
+        \item \textbf{Daily securities:} $\sim$300 active
+      \end{itemize}
+      
+      \vspace{0.5em}
+      
+      \textbf{Sector Concentration}
+      \begin{itemize}
+        \item Financials: 38\%
+        \item Utilities: 24\%
+        \item Others: 38\%
+      \end{itemize}
+    \end{column}
+  \end{columns}
+  
+  \vspace{0.5em}
+  
+  \begin{block}{Key Advantage}
+    The CDI indexation isolates \textbf{credit spread dynamics} from interest rate movements.
+  \end{block}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Thesis Contributions}
+
+  \begin{enumerate}
+    \item \textbf{Contextual Bandit Formulation}
+    \begin{itemize}
+      \item Factor specification as sequential decision problem
+      \item Linear Thompson Sampling for adaptive selection
+    \end{itemize}
+    
+    \vspace{0.5em}
+    
+    \item \textbf{Distribution-Free Uncertainty Quantification}
+    \begin{itemize}
+      \item Conformalized Quantile Regression (CQR)
+      \item $\sim$90\% coverage without distributional assumptions
+    \end{itemize}
+    
+    \vspace{0.5em}
+    
+    \item \textbf{Causal Validation Framework}
+    \begin{itemize}
+      \item Counterfactual policy comparison
+      \item Temporal safeguards against data leakage
+    \end{itemize}
+    
+    \vspace{0.5em}
+    
+    \item \textbf{Empirical Evidence}
+    \begin{itemize}
+      \item \textbf{7.41\%} improvement over best fixed specification
+      \item Statistically significant (DM test, $p = 0.05$)
+    \end{itemize}
+  \end{enumerate}
+\end{frame}
+
+% =============================================================================
+\section{Literature Review}
+% =============================================================================
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Momentum in Fixed Income Markets}
+
+  \textbf{Foundational Work}
+  \begin{itemize}
+    \item Jegadeesh \& Titman (1993): Original equity momentum anomaly
+    \item Moskowitz, Ooi \& Pedersen (2012): Time-series momentum across assets
+  \end{itemize}
+  
+  \vspace{0.5em}
+  
+  \textbf{Corporate Bond Evidence}
+  \begin{itemize}
+    \item Gebhardt et al. (2005): 40-70 bp monthly returns (before costs)
+    \item Jostova et al. (2013): Momentum concentrates in high-yield bonds
+  \end{itemize}
+  
+  \vspace{0.5em}
+  
+  \textbf{Critical Implementation Choices}
+  \begin{itemize}
+    \item Novy-Marx (2012): Returns range from 0\% to 2\%+ depending on parameters
+    \item Barroso \& Santa-Clara (2015): Volatility scaling doubles Sharpe ratio
+    \item Daniel \& Moskowitz (2016): Optimal scaling depends on momentum source
+  \end{itemize}
+  
+  \vspace{0.5em}
+  
+  \begin{block}{Gap in Literature}
+    Existing studies assume \textbf{fixed} optimal specifications. We propose an \textbf{adaptive} selection.
+  \end{block}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Contextual Bandits}
+
+  \textbf{Problem Setting}
+  
+  At each round $t$:
+  \begin{enumerate}
+    \item Observe context (state) $\mathbf{x}_t \in \R^d$
+    \item Select action $a_t \in \mathcal{A}$ from $K$ arms
+    \item Receive reward $r_t$ \textbf{only for chosen action}
+  \end{enumerate}
+  
+  \vspace{0.5em}
+  
+  \textbf{Objective:} Minimize cumulative regret
+  \[
+    R_T = \sum_{t=1}^{T} \left[ r_t^* - r_t \right]
+  \]
+  
+  \vspace{0.5em}
+  
+  \textbf{Key References}
+  \begin{itemize}
+    \item Agrawal \& Goyal (2013): Linear Thompson Sampling with $O(d\sqrt{T\log KT})$ regret
+    \item Lattimore \& Szepesvári (2020): Modern bandit theory
+    \item Russo et al. (2018): Tutorial on Thompson Sampling
+  \end{itemize}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Thompson Sampling: The Key Idea}
+
+  \begin{columns}[T]
+    \begin{column}{0.55\textwidth}
+      \textbf{Bayesian Approach}
+      
+      \vspace{0.3em}
+      
+      Maintain posterior belief $P(\theta_a | \text{data})$ for each action's reward parameter.
+      
+      \vspace{0.5em}
+      
+      \textbf{Selection Rule}
+      \begin{enumerate}
+        \item Sample $\tilde{\theta}_a \sim P(\theta_a | \text{data})$ for each $a$
+        \item Select $a_t = \argmax_a \, \mathbf{x}_t^\top \tilde{\theta}_a$
+      \end{enumerate}
+      
+      \vspace{0.5em}
+      
+      \textbf{Natural Exploration}
+      
+      Actions with high uncertainty have volatile samples $\Rightarrow$ occasionally selected even without a high mean.
+    \end{column}
+    \begin{column}{0.45\textwidth}
+      \begin{tikzpicture}[scale=0.7]
+        % Draw two normal distributions
+        \draw[->] (0,0) -- (5,0) node[right] {$\theta$};
+        \draw[->] (0,0) -- (0,3.5) node[above] {$P(\theta)$};
+        
+        % Action 1: high uncertainty (wide)
+        \draw[thick, impaBlue, domain=0:5, samples=50] 
+          plot (\x, {2.5*exp(-(\x-2)^2/1.5)});
+        \node[impaBlue] at (2, 2.8) {\footnotesize Action 1};
+        
+        % Action 2: low uncertainty (narrow)
+        \draw[thick, highlightRed, domain=0:5, samples=50] 
+          plot (\x, {3*exp(-(\x-3.2)^2/0.3)});
+        \node[highlightRed] at (3.2, 3.3) {\footnotesize Action 2};
+        
+        % Show sampling
+        \draw[dashed, gray] (1.5, 0) -- (1.5, 1.8);
+        \draw[dashed, gray] (3.4, 0) -- (3.4, 2.2);
+        
+        \node[gray, font=\tiny] at (2.5, -0.5) {Sample realization};
+      \end{tikzpicture}
+      
+      \vspace{0.3em}
+      \footnotesize
+      Wide posterior $\Rightarrow$ exploratory samples\\
+      Narrow posterior $\Rightarrow$ exploitation
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Conformal Prediction}
+
+  \textbf{Problem with Traditional Intervals}
+  \begin{itemize}
+    \item Assume Gaussian errors with constant variance
+    \item Financial returns: fat tails, volatility clustering, regime shifts
+  \end{itemize}
+  
+  \vspace{0.5em}
+  
+  \textbf{Conformal Prediction (Vovk et al., 2005)}
+  
+  Key idea: Use data to empirically calibrate the prediction sets.
+  
+  \vspace{0.3em}
+  
+  \begin{block}{Coverage Guarantee}
+    Under exchangeability, conformal prediction intervals satisfy
+    \[
+      \Prob(Y_{n+1} \in \hat{C}(X_{n+1})) \geq 1 - \alpha
+    \]
+    \textit{regardless} of the underlying distribution.
+  \end{block}
+  
+  \vspace{0.5em}
+  
+  \textbf{Key References}
+  \begin{itemize}
+    \item Romano et al. (2019): Conformalized Quantile Regression
+    \item Barber et al. (2023): Conformal prediction under distribution shift
+  \end{itemize}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Conformalized Quantile Regression (CQR)}
+
+  \textbf{Step 1: Train Quantile Models}
+  \[
+    \hat{q}_{\alpha/2}(\mathbf{x}), \quad \hat{q}_{1-\alpha/2}(\mathbf{x})
+  \]
+  
+  \textbf{Step 2: Compute Nonconformity Scores}
+  \[
+    R_i = \max\left\{ \hat{q}_{\alpha/2}(\mathbf{x}_i) - y_i, \; y_i - \hat{q}_{1-\alpha/2}(\mathbf{x}_i) \right\}
+  \]
+  
+  Positive score $\Rightarrow$ observation fell outside the raw interval.
+  
+  \vspace{0.5em}
+  
+  \textbf{Step 3: Calibrate}
+  \[
+    \hat{Q}_{1-\alpha} = \text{Quantile}_{1-\alpha}\left( \{R_i\}_{i=1}^n \right)
+  \]
+  
+  \textbf{Step 4: Construct Final Interval}
+  \[
+    \hat{C}(\mathbf{x}) = \left[ \hat{q}_{\alpha/2}(\mathbf{x}) - \hat{Q}_{1-\alpha}, \; \hat{q}_{1-\alpha/2}(\mathbf{x}) + \hat{Q}_{1-\alpha} \right]
+  \]
+  
+  \vspace{0.3em}
+  
+  \begin{block}{Advantage}
+    Intervals \textbf{adapt} to local uncertainty while maintaining the coverage.
+  \end{block}
+\end{frame}
+
+% =============================================================================
+\section{Methodology}
+% =============================================================================
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Framework Overview}
+
+  \begin{center}
+    \begin{tikzpicture}[
+      node distance=1.5cm,
+      box/.style={rectangle, draw=impaBlue, thick, rounded corners, 
+                  minimum width=2.5cm, minimum height=0.8cm, align=center},
+      arrow/.style={->, thick, impaBlue}
+    ]
+      % State
+      \node[box] (state) {Market State\\$\mathbf{x}_t$};
+      
+      % Thompson Sampling
+      \node[box, right=of state] (ts) {Thompson\\Sampling};
+      
+      % Action
+      \node[box, right=of ts] (action) {Specification\\$a_t = (w, h)$};
+      
+      % CQR
+      \node[box, right=of action] (cqr) {CQR\\Intervals};
+      
+      % Reward
+      \node[box, below=1cm of cqr] (reward) {Interval Score\\$r_t$};
+      
+      % Update
+      \node[box, below=1cm of ts] (update) {Posterior\\Update};
+      
+      % Arrows
+      \draw[arrow] (state) -- (ts);
+      \draw[arrow] (ts) -- (action);
+      \draw[arrow] (action) -- (cqr);
+      \draw[arrow] (cqr) -- (reward);
+      \draw[arrow] (reward) -- (update);
+      \draw[arrow] (update) -- (ts);
+      
+    \end{tikzpicture}
+  \end{center}
+  
+  \vspace{0.5em}
+  
+  \begin{columns}[T]
+    \begin{column}{0.33\textwidth}
+      \centering
+      \textbf{State} $\mathbf{x}_t$\\
+      \footnotesize
+      10 features: volatility, spread, duration, interactions
+    \end{column}
+    \begin{column}{0.33\textwidth}
+      \centering
+      \textbf{Action} $a_t$\\
+      \footnotesize
+      16 specifications\\
+      $\{10,21,42,63\} \times \{10,21,42,63\}$
+    \end{column}
+    \begin{column}{0.33\textwidth}
+      \centering
+      \textbf{Reward} $r_t$\\
+      \footnotesize
+      Negative interval score\\
+      (proper scoring rule)
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Momentum Signal Construction}
+
+  \textbf{Volatility-Scaled Momentum}
+  \[
+    M_{i,t}^{(w)} = \frac{\sum_{k=1}^{w} r_{i,t-k}^{\text{MtM}}}{\sigma_{i,t-1}^{(w)}}
+  \]
+  
+  \begin{itemize}
+    \item $r_{i,t}^{\text{MtM}}$: Mark-to-market return (excludes carry)
+    \item $\sigma_{i,t-1}^{(w)}$: Trailing volatility (lagged to avoid look-ahead)
+    \item $w \in \{10, 21, 42, 63\}$ trading days
+  \end{itemize}
+  
+  \vspace{0.5em}
+  
+  \textbf{Cross-Sectional Standardization}
+  \begin{itemize}
+    \item Daily percentile ranks $\in [0, 1]$
+    \item Handles dynamic index composition
+    \item New securities receive neutral rank 0.5
+  \end{itemize}
+  
+  \vspace{0.5em}
+  
+  \begin{block}{Why Mark-to-Market Only?}
+    CDI carry accumulates mechanically. MtM captures \textbf{spread dynamics}---the tradable signal.
+  \end{block}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Linear Thompson Sampling}
+
+  \textbf{Disjoint Linear Model}
+  
+  For each action $a \in \mathcal{A}$,
+  \[
+    r_t = \boldsymbol{\phi}(\mathbf{x}_t)^\top \boldsymbol{\theta}_a + \epsilon_t
+  \]
+  
+  \vspace{0.3em}
+  
+  \textbf{Prior}
+  \[
+    \boldsymbol{\theta}_a \sim \mathcal{N}(\mathbf{0}, \lambda^{-1} \mathbf{I}), \quad \lambda = 0.1
+  \]
+  
+  \textbf{Posterior} (after $n$ observations)
+  \[
+    \boldsymbol{\theta}_a | \mathcal{D}_n \sim \mathcal{N}(\hat{\boldsymbol{\theta}}_a, \mathbf{V}_a)
+  \]
+  
+  where:
+  \begin{align*}
+    \mathbf{A}_a &= \lambda \mathbf{I} + \sum_{t: a_t = a} \boldsymbol{\phi}_t \boldsymbol{\phi}_t^\top & \text{(precision)}\\
+    \mathbf{b}_a &= \sum_{t: a_t = a} \boldsymbol{\phi}_t r_t & \text{(sufficient statistic)}\\
+    \mathbf{V}_a &= \mathbf{A}_a^{-1}, \quad \hat{\boldsymbol{\theta}}_a = \mathbf{V}_a \mathbf{b}_a & \text{(posterior)}
+  \end{align*}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Efficient Updates: Sherman-Morrison}
+
+  \textbf{Problem:} Direct matrix inversion costs $O(d^3)$ per update.
+  
+  \vspace{0.5em}
+  
+  \textbf{Solution:} Sherman-Morrison formula gives $O(d^2)$:
+  \[
+    \mathbf{V}_{a,t+1} = \mathbf{V}_{a,t} - \frac{\mathbf{V}_{a,t} \boldsymbol{\phi}_t \boldsymbol{\phi}_t^\top \mathbf{V}_{a,t}}{1 + \boldsymbol{\phi}_t^\top \mathbf{V}_{a,t} \boldsymbol{\phi}_t}
+  \]
+  
+  \vspace{0.5em}
+  
+  \textbf{Action Selection Algorithm}
+  
+  \begin{algorithmic}[1]
+    \FOR{each action $a \in \mathcal{A}$}
+      \STATE Sample $\tilde{\boldsymbol{\theta}}_a \sim \mathcal{N}(\hat{\boldsymbol{\theta}}_a, \sigma^2 \mathbf{V}_a)$ \quad {\color{gray}\footnotesize// $\sigma^2 = 5.0$}
+    \ENDFOR
+    \STATE Select $a_t = \argmax_{a} \boldsymbol{\phi}(\mathbf{x}_t)^\top \tilde{\boldsymbol{\theta}}_a$
+    \STATE Execute action, observe reward $r_t$ after horizon $h$
+    \STATE Update $\mathbf{A}_{a_t}$, $\mathbf{b}_{a_t}$, $\mathbf{V}_{a_t}$
+  \end{algorithmic}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Conformal Prediction Implementation}
+
+  \textbf{Online Quantile Models}
+  \[
+    \hat{q}_{0.05}(\mathbf{x}; a) = \mathbf{x}^\top \boldsymbol{\beta}_{0.05,a}, \quad
+    \hat{q}_{0.95}(\mathbf{x}; a) = \mathbf{x}^\top \boldsymbol{\beta}_{0.95,a}
+  \]
+  
+  Trained with pinball loss:
+  \[
+    \mathcal{L}_\tau(y, \hat{q}) = (y - \hat{q})\left[ \tau - \mathbb{I}(y < \hat{q}) \right]
+  \]
+  
+  \vspace{0.3em}
+  
+  \textbf{Rolling Calibration}
+  \begin{itemize}
+    \item Window: 250 trading days ($\approx$ 1 year)
+    \item Nonconformity score: $R_i = \max\{\hat{q}_{0.05}(x_i) - y_i, \; y_i - \hat{q}_{0.95}(x_i)\}$
+    \item Calibration quantile: $\hat{Q}_{0.90} = \text{Quantile}_{0.90}(\{R_i\})$
+  \end{itemize}
+  
+  \vspace{0.3em}
+  
+  \textbf{Final Prediction Interval}
+  \[
+    \hat{C}(\mathbf{x}) = \left[ \hat{q}_{0.05}(\mathbf{x}) - \hat{Q}_{0.90}, \; \hat{q}_{0.95}(\mathbf{x}) + \hat{Q}_{0.90} \right]
+  \]
+  
+  \vspace{0.3em}
+  
+  \textbf{Parameters:} $\eta = 0.02$ (learning rate), $\lambda = 10^{-4}$ (regularization), $\alpha = 0.10$ (target miscoverage)
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Reward Design: Interval Score}
+
+  \textbf{Proper Scoring Rule}
+  \[
+    \text{IS}_\alpha(l, u, y) = \underbrace{(u - l)}_{\text{width penalty}} + \frac{2}{\alpha}\left[ \underbrace{(l - y)^+}_{\text{lower violation}} + \underbrace{(y - u)^+}_{\text{upper violation}} \right]
+  \]
+  
+  where $(z)^+ = \max(z, 0)$.
+  
+  \vspace{0.5em}
+  
+  \begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+      \textbf{Properties}
+      \begin{itemize}
+        \item Penalizes wide intervals
+        \item Penalizes coverage misses
+        \item Proper: optimal strategy reveals true beliefs
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.5\textwidth}
+      \textbf{Bandit Reward}
+      \[
+        r_t = -\text{IS}_\alpha(l_t, u_t, y_{t+h})
+      \]
+      
+      Higher reward = lower interval score = better prediction
+    \end{column}
+  \end{columns}
+  
+  \vspace{0.5em}
+  
+  \begin{block}{Key Insight}
+    The interval score \textbf{automatically balances} the accuracy and calibration without explicit regularization.
+  \end{block}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Causal Validation: Counterfactual Analysis}
+
+  \textbf{Goal:} Confirm learned policy captures genuine predictive relationships.
+  
+  \vspace{0.5em}
+  
+  \textbf{Approach:} Compare policies on \textbf{identical decision dates}.
+  \[
+    R_t^{\text{policy}} = \sum_{i \in S_t} w_{i,t} \cdot r_{i,t+h}
+  \]
+  
+  where $w_{i,t}$ is the index weight and $S_t$ is the selected securities.
+  
+  \vspace{0.5em}
+  
+  \textbf{Counterfactual Policies}
+  \begin{itemize}
+    \item \textbf{Always Short:} shortest momentum window
+    \item \textbf{Always Medium:} intermediate window
+    \item \textbf{Always Long:} longest momentum window
+    \item \textbf{Learned:} CRL adaptive selection
+  \end{itemize}
+  
+  \vspace{0.5em}
+  
+  \textbf{Temporal Safeguards}
+  \begin{itemize}
+    \item Purged cross-validation: exclude $\pm h$ days around test dates
+    \item Strict temporal separation: only information available at $t$
+  \end{itemize}
+\end{frame}
+
+% =============================================================================
+\section{Data and Implementation}
+% =============================================================================
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Dataset: IDEX CDI}
+
+  \begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+      \textbf{Index Characteristics}
+      \begin{itemize}
+        \item Maintained by JGP Asset Management
+        \item Liquid Brazilian corporate debentures
+        \item Daily pricing with bid-ask spreads
+      \end{itemize}
+      
+      \vspace{0.5em}
+      
+      \textbf{Inclusion Criteria}
+      \begin{itemize}
+        \item Bid-ask available 70\% of days
+        \item Minimum 2 months to maturity
+        \item Excludes convertibles
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.5\textwidth}
+      \textbf{Sample Statistics}
+      \begin{table}
+        \centering
+        \small
+        \begin{tabular}{lr}
+          \toprule
+          Trading days & 1,712 \\
+          Unique securities & 607 \\
+          Daily active (avg) & $\sim$300 \\
+          Total predictions & 164,000+ \\
+          \bottomrule
+        \end{tabular}
+      \end{table}
+      
+      \vspace{0.5em}
+      
+      \textbf{Time Split}
+      \begin{itemize}
+        \item Train: Jan 2019 -- Dec 2023
+        \item Test: Jan 2024 -- Sep 2025
+      \end{itemize}
+    \end{column}
+  \end{columns}
+  
+  \vspace{0.5em}
+  
+  \begin{center}
+    \small\url{https://idex.jgp.com.br/idex-cdi-geral/}
+  \end{center}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{State Features}
+
+  \textbf{10-Dimensional State Vector} $\boldsymbol{\phi}(\mathbf{x}_t)$:
+  
+  \vspace{0.5em}
+  
+  \begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+      \textbf{Security-Level}
+      \begin{enumerate}
+        \item Bias term (constant)
+        \item Trailing volatility (20d)
+        \item Credit spread
+        \item Modified duration
+        \item Autocorrelation
+      \end{enumerate}
+    \end{column}
+    \begin{column}{0.5\textwidth}
+      \textbf{Market-Level}
+      \begin{enumerate}
+        \setcounter{enumi}{5}
+        \item Market volatility
+        \item Cross-sectional dispersion
+        \item Volatility $\times$ spread interaction
+        \item Duration $\times$ volatility interaction
+        \item Momentum percentile rank
+      \end{enumerate}
+    \end{column}
+  \end{columns}
+  
+  \vspace{1em}
+  
+  \begin{block}{Design Philosophy}
+  Features capture the \textbf{market regime} (volatility, dispersion) and \textbf{security characteristics} (duration, spread) without explicit regime labels.
+  \end{block}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Implementation Details}
+
+  \textbf{Online Learning Protocol}
+  \begin{itemize}
+    \item Daily updates as outcomes mature
+    \item Separate calibrators per horizon $h \in \{10, 21, 42, 63\}$
+    \item Sherman-Morrison updates for efficiency
+  \end{itemize}
+  
+  \vspace{0.5em}
+  
+  \textbf{Key Hyperparameters}
+  \begin{table}
+    \centering
+    \small
+    \begin{tabular}{lll}
+      \toprule
+      \textbf{Component} & \textbf{Parameter} & \textbf{Value} \\
+      \midrule
+      Thompson Sampling & Prior regularization $\lambda$ & 0.1 \\
+      Thompson Sampling & Noise variance $\sigma^2$ & 5.0 \\
+      CQR & Learning rate $\eta$ & 0.02 \\
+      CQR & L2 regularization & $10^{-4}$ \\
+      Calibration & Window size & 250 days \\
+      Target & Coverage level $1-\alpha$ & 90\% \\
+      \bottomrule
+    \end{tabular}
+  \end{table}
+  
+  \vspace{0.5em}
+  
+  \textbf{Code:} \small\url{https://github.com/raphaelrrcoelho/crl-factor-momentum-building-idex-cdi/}
+\end{frame}
+
+% =============================================================================
+\section{Results}
+% =============================================================================
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Main Result: CRL Outperforms Fixed Specifications}
+
+  \begin{center}
+    \Large
+    \textbf{7.41\%} reduction in interval score\\
+    vs.\ best fixed specification (oracle)
+  \end{center}
+  
+  \vspace{0.5em}
+  
+  \begin{table}
+    \centering
+    \begin{tabular}{lrrr}
+      \toprule
+      \textbf{Method} & \textbf{Mean Loss} & \textbf{Improvement} & \textbf{Coverage} \\
+      \midrule
+      \textcolor{highlightGreen}{\textbf{CRL (Adaptive)}} & \textcolor{highlightGreen}{\textbf{0.00783}} & --- & \textbf{90.4\%} \\
+      Best Fixed (w21\_h63) & 0.00846 & 7.41\% worse & 89.8\% \\
+      Traditional (w21\_h21) & 0.01288 & 39.2\% worse & 90.1\% \\
+      Worst Fixed (w10\_h10) & 0.01498 & 91.3\% worse & 89.3\% \\
+      \bottomrule
+    \end{tabular}
+  \end{table}
+  
+  \vspace{0.5em}
+  
+  \begin{alertblock}{Key Finding}
+    CRL beats the \textbf{oracle} fixed specification, which requires perfect hindsight to identify.
+  \end{alertblock}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Performance Comparison: Bar Chart}
+
+  \begin{center}
+    \includegraphics[width=0.85\textwidth]{figs/baselines_bar.png}
+  \end{center}
+  
+  \vspace{-0.5em}
+  
+  \footnotesize
+  Error bars: 95\% confidence intervals (Newey-West SE). A lower loss indicates better performance.
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Performance Landscape: Heatmap}
+
+  \begin{center}
+    \includegraphics[width=0.7\textwidth]{figs/baseline_heatmap.png}
+  \end{center}
+  
+  \vspace{-0.5em}
+  
+  \footnotesize
+  Complete performance across all (momentum, horizon) combinations. The CRL outperformed all 16 fixed specifications.
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Statistical Significance}
+
+  \textbf{Diebold-Mariano Tests with HAC Standard Errors}
+  
+  \vspace{0.5em}
+  
+  \begin{table}
+    \centering
+    \small
+    \begin{tabular}{lrrrr}
+      \toprule
+      \textbf{Method} & \textbf{Mean Loss} & \textbf{NW SE} & \textbf{95\% CI} & \textbf{p-value} \\
+      \midrule
+      CRL & 0.00783 & 0.00033 & [0.0072, 0.0085] & --- \\
+      Best Fixed & 0.00846 & 0.00050 & [0.0076, 0.0094] & 0.050 \\
+      Traditional & 0.01288 & 0.00105 & [0.0111, 0.0148] & $<0.001$ \\
+      \bottomrule
+    \end{tabular}
+  \end{table}
+  
+  \vspace{0.5em}
+  
+  \textbf{Comprehensive Testing}
+  \begin{itemize}
+    \item \textbf{15/16} fixed specifications: CRL significantly better ($p < 0.05$)
+    \item \textbf{14/16} fixed specifications: CRL significantly better ($p < 0.01$)
+    \item Newey-West bandwidth: $\lfloor T^{1/3} \rfloor = 7$ lags
+  \end{itemize}
+  
+  \vspace{0.3em}
+  
+  \begin{block}{Note}
+    Comparison vs.\ best fixed is \textit{conservative}: this baseline has oracle knowledge of the optimal static choice.
+  \end{block}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Coverage Calibration Over Time}
+
+  \begin{center}
+    \includegraphics[width=0.9\textwidth]{figs/rolling_cov_60d.png}
+  \end{center}
+  
+  \footnotesize
+  60-day rolling coverage by the horizon. Dashed line: 90\% target. Coverage remains stable within $\pm 5\%$ throughout the test period.
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Performance by Forecast Horizon}
+
+  \begin{table}
+    \centering
+    \begin{tabular}{lrrrr}
+      \toprule
+      \textbf{Horizon} & \textbf{Mean Loss} & \textbf{Coverage} & \textbf{Mean Width} & \textbf{N Days} \\
+      \midrule
+      10 days & 0.01426 & 90.0\% & 0.01148 & 434 \\
+      21 days & 0.00777 & 89.4\% & 0.00619 & 423 \\
+      42 days & 0.00461 & 90.1\% & 0.00367 & 402 \\
+      63 days & 0.00340 & 90.5\% & 0.00267 & 381 \\
+      \bottomrule
+    \end{tabular}
+  \end{table}
+  
+  \vspace{0.5em}
+  
+  \textbf{Key Observations}
+  \begin{itemize}
+    \item Longer horizons $\Rightarrow$ \textbf{lower} scaled loss (better predictability)
+    \item Loss decreases by 76\% from h=10 to h=63
+    \item Coverage remains near 90\% across all horizons
+  \end{itemize}
+  
+  \vspace{0.3em}
+  
+  \begin{block}{Interpretation}
+    In CDI-indexed securities, \textbf{credit spread mean reversion} may dominate at longer horizons and improve predictability.
+  \end{block}
+\end{frame}
+
+% =============================================================================
+\section{Policy Behavior}
+% =============================================================================
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Policy Evolution Over Time}
+
+  \begin{center}
+    \includegraphics[width=0.9\textwidth]{figs/policy_evolution.png}
+  \end{center}
+  
+  \footnotesize
+  Top: Momentum window codes (0=10d, 1=21d, 2=42d, 3=63d). Bottom: Forecast horizons. The policy adapts continuously rather than settling on a fixed specification.
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Policy Adapts to Volatility Regimes}
+
+  \begin{center}
+    \includegraphics[width=0.65\textwidth]{figs/policy_interpretation.png}
+  \end{center}
+  
+  \textbf{Short-Momentum Preference by Regime}
+  \begin{table}
+    \centering
+    \small
+    \begin{tabular}{lc}
+      \toprule
+      \textbf{Volatility Regime} & \textbf{P(Short Momentum)} \\
+      \midrule
+      Low & 45\% \\
+      Medium & 58\% \\
+      High & 70\% \\
+      \bottomrule
+    \end{tabular}
+  \end{table}
+  
+  \footnotesize
+  Short momentum = windows $\leq$ 21 days. High volatility increases the preference for short windows.
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Interpretation: Why This Pattern?}
+
+  \textbf{Volatile Markets $\Rightarrow$ Short Momentum}
+  \begin{itemize}
+    \item Rapid information transmission during crises
+    \item Old signals become stale quickly
+    \item Short windows capture recent reversals
+  \end{itemize}
+  
+  \vspace{0.5em}
+  
+  \textbf{Calm Markets $\Rightarrow$ Long Momentum}
+  \begin{itemize}
+    \item Behavioral biases create momentum persistence
+    \item Trends develop over weeks/months
+    \item Long windows extract stronger signals
+  \end{itemize}
+  
+  \vspace{0.5em}
+  
+  \begin{alertblock}{Key Insight}
+    The policy \textbf{discovers} this pattern from data---no explicit regime labels provided!
+  \end{alertblock}
+  
+  \vspace{0.3em}
+  
+  \footnotesize
+  This is consistent with the information diffusion of Hong  and Stein (1999) and the behavioral theories of Daniel et al. (1998).
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Policy Choices Distribution}
+
+  \textbf{Across 434 Decision Days (Test Period)}
+  
+  \vspace{0.5em}
+  
+  \begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+      \textbf{Momentum Windows}
+      \begin{table}
+        \centering
+        \small
+        \begin{tabular}{lc}
+          \toprule
+          \textbf{Window} & \textbf{Frequency} \\
+          \midrule
+          10-day & 46\% \\
+          21-day & 12\% \\
+          42-day & 20\% \\
+          63-day & 22\% \\
+          \bottomrule
+        \end{tabular}
+      \end{table}
+    \end{column}
+    \begin{column}{0.5\textwidth}
+      \textbf{Interpretation}
+      
+      \vspace{0.5em}
+      
+      The strong preference for short-term (10d) reflects elevated volatility in the 2024 test period.
+      
+      \vspace{0.3em}
+      
+      Not fixed: policy switches are based on the market state.
+    \end{column}
+  \end{columns}
+  
+  \vspace{0.5em}
+  
+  \begin{block}{2024 Market Context}
+    Brazilian credit markets experienced multiple volatility spikes, which explains the short-momentum preference.
+  \end{block}
+\end{frame}
+
+% =============================================================================
+\section{Causal Validation}
+% =============================================================================
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Counterfactual Policy Comparison}
+
+  \begin{center}
+    \includegraphics[width=0.75\textwidth]{figs/causal_comparison.png}
+  \end{center}
+  
+  \footnotesize
+  Portfolio returns under different policies on \textbf{identical decision dates}. Isolate specification choice from market conditions.
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Counterfactual Returns}
+
+  \begin{table}
+    \centering
+    \begin{tabular}{lrrrr}
+      \toprule
+      \textbf{Policy} & \textbf{Mean Return} & \textbf{Std} & \textbf{NW SE} & \textbf{Sharpe} \\
+       & ($\times 10^{-5}$) & ($\times 10^{-4}$) & ($\times 10^{-5}$) & \\
+      \midrule
+      Learned & 2.92 & 2.68 & 2.80 & 1.73 \\
+      Always Short & 4.91 & 2.76 & 2.94 & 2.82 \\
+      Always Medium & 4.19 & 2.50 & 2.68 & 2.66 \\
+      Always Long & 3.75 & 2.47 & 2.64 & 2.41 \\
+      \bottomrule
+    \end{tabular}
+  \end{table}
+  
+  \vspace{0.5em}
+  
+  \textbf{Apparent Paradox:} ``Always Short'' has higher returns and Sharpe ratio!
+  
+  \vspace{0.3em}
+  
+  \textbf{Resolution:}
+  \begin{itemize}
+    \item Framework optimizes \textbf{interval scores}, not raw returns
+    \item ``Always Short'' has higher volatility $\Rightarrow$ wider required intervals
+    \item For risk management, calibrated uncertainty matters more than mean return
+  \end{itemize}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Falsification Tests}
+
+  \textbf{Logic:} If patterns are genuine, they should \textbf{disappear} when we break causality.
+  
+  \vspace{0.5em}
+  
+  \textbf{Procedure:} Shift labels by $\pm k$ days to destroy temporal structure.
+  
+  \vspace{0.5em}
+  
+  \begin{table}
+    \centering
+    \small
+    \begin{tabular}{lcc}
+      \toprule
+      \textbf{Label Shift} & \textbf{Improvement vs.\ Fixed} & \textbf{Significant?} \\
+      \midrule
+      None (actual) & 7.41\% & Yes ($p = 0.05$) \\
+      $+5$ days & 1.2\% & No \\
+      $-5$ days & 0.8\% & No \\
+      $+10$ days & -0.3\% & No \\
+      $-10$ days & 0.5\% & No \\
+      \bottomrule
+    \end{tabular}
+  \end{table}
+  
+  \vspace{0.5em}
+  
+  \begin{alertblock}{Conclusion}
+    Performance advantage \textbf{vanishes} under temporal shifts, confirming genuine lead-lag relationships, rather than spurious patterns.
+  \end{alertblock}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Off-Policy Evaluation}
+
+  \begin{center}
+    \includegraphics[width=0.7\textwidth]{figs/ope_dr.png}
+  \end{center}
+  
+  \footnotesize
+  Doubly Robust (DR) risk estimates. Combines the Direct Method and Inverse Propensity Scoring for robustness. Lower = better.
+\end{frame}
+
+% =============================================================================
+\section{Robustness}
+% =============================================================================
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Ablation Study: What Matters?}
+
+  \begin{center}
+    \includegraphics[width=0.85\textwidth]{figs/ablation_overview.png}
+  \end{center}
+  
+  \footnotesize
+  Change in loss vs. baseline configuration. Positive = poor performance.
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Ablation Findings}
+
+  \begin{table}
+    \centering
+    \small
+    \begin{tabular}{lrr}
+      \toprule
+      \textbf{Variant} & \textbf{$\Delta$ Loss} & \textbf{Impact} \\
+      \midrule
+      Lower exploration ($\alpha$) & +0.001 (+12\%) & Significant degradation \\
+      Higher exploration & $-0.0002$ ($-2\%$) & Slight improvement \\
+      Smaller confidence window & +0.0003 (+4\%) & Minor \\
+      Larger confidence window & +0.0001 (+1\%) & Negligible \\
+      Recency weighting & +0.0002 (+2\%) & Minor \\
+      Higher bandit temperature & +0.0001 (+1\%) & Negligible \\
+      \bottomrule
+    \end{tabular}
+  \end{table}
+  
+  \vspace{0.5em}
+  
+  \textbf{Key Findings}
+  \begin{enumerate}
+    \item \textbf{Exploration matters:} Reducing exploration hurts performance significantly
+    \item \textbf{Robustness:} Results stable across other parameter variations
+    \item \textbf{Implication:} Baseline may be slightly too conservative
+  \end{enumerate}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Cross-Sectional Heterogeneity}
+
+  \textbf{Performance Distribution Across 607 Securities}
+  
+  \vspace{0.5em}
+  
+  \begin{table}
+    \centering
+    \small
+    \begin{tabular}{lrrr}
+      \toprule
+      \textbf{Percentile} & \textbf{Mean Loss} & \textbf{Coverage} & \textbf{Examples} \\
+      \midrule
+      10th (Best) & 0.0053 & 95.1\% & CEPE20, CELG12 \\
+      25th & 0.0060 & 93.5\% & --- \\
+      50th & 0.0071 & 91.2\% & --- \\
+      75th & 0.0091 & 87.8\% & --- \\
+      90th (Worst) & 0.0126 & 84.0\% & AERI11, VVEO16 \\
+      \bottomrule
+    \end{tabular}
+  \end{table}
+  
+  \vspace{0.5em}
+  
+  \textbf{Factors Associated with Better Performance}
+  \begin{itemize}
+    \item Higher modified duration
+    \item Lower credit spread
+    \item Higher trading frequency
+  \end{itemize}
+  
+  \vspace{0.3em}
+  
+  \footnotesize
+  \textbf{Limitation:} Current framework does not incorporate security-level characteristics.
+\end{frame}
+
+% =============================================================================
+\section{Discussion}
+% =============================================================================
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Limitations}
+
+  \begin{enumerate}
+    \item \textbf{Test Period Duration}
+    \begin{itemize}
+      \item $\sim$1.5 years out-of-sample
+      \item Captures diverse conditions but cannot guarantee long-term stability
+    \end{itemize}
+    
+    \vspace{0.3em}
+    
+    \item \textbf{Transaction Costs}
+    \begin{itemize}
+      \item Framework optimizes predictive accuracy, not net returns
+      \item Bid-ask spreads: 25-50 bp for median securities
+      \item 7.41\% improvement may not survive implementation
+    \end{itemize}
+    
+    \vspace{0.3em}
+    
+    \item \textbf{Security Heterogeneity}
+    \begin{itemize}
+      \item Index-weighted aggregation may mask poor performance in illiquid securities
+      \item 2.4$\times$ performance gap between best and worst securities
+    \end{itemize}
+    
+    \vspace{0.3em}
+    
+    \item \textbf{Exchangeability Assumption}
+    \begin{itemize}
+      \item Conformal guarantees require exchangeability
+      \item Financial time series violate this assumption
+      \item Rolling adaptation provides approximate coverage
+    \end{itemize}
+  \end{enumerate}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{From Prediction to Trading: The Gap}
+
+  \begin{center}
+    \begin{tikzpicture}[scale=0.9]
+      % This work box
+      \node[draw=impaBlue, thick, rounded corners, minimum width=4cm, minimum height=2cm, fill=impaBlue!10] (this) at (0,0) {};
+      \node[font=\bfseries, impaBlue] at (0, 0.6) {This Work};
+      \node[align=center, font=\small] at (0, -0.2) {Interval Score\\Optimization};
+      
+      % Gap
+      \node at (3.5, 0) {\Large $\xrightarrow{\quad \text{Gap} \quad}$};
+      
+      % Practical trading box
+      \node[draw=highlightRed, thick, rounded corners, minimum width=4cm, minimum height=2cm, fill=highlightRed!10] (trading) at (7,0) {} }
+      \node[font=\bfseries, highlightRed] at (7, 0.6) {Practical Trading};
+      \node[align=center, font=\small] at (7, -0.2) {Net Return\\Maximization};
+    \end{tikzpicture}
+  \end{center}
+  
+  \vspace{0.5em}
+  
+  \textbf{Missing Components for Implementation}
+  \begin{itemize}
+    \item Position sizing under VaR constraints
+    \item Market impact modeling
+    \item Execution cost estimation
+    \item Portfolio turnover management
+  \end{itemize}
+  
+  \vspace{0.3em}
+  
+  \begin{block}{Note}
+    This is a \textbf{prediction framework} and not a trading strategy. However, additional work is required to implement these recommendations.
+  \end{block}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Future Directions}
+
+  \textbf{Methodological Extensions}
+  \begin{itemize}
+    \item Neural bandits for nonlinear reward functions
+    \item Transaction costs in the learning objective
+    \item Security-specific features and models
+  \end{itemize}
+  
+  \vspace{0.5em}
+  
+  \textbf{Applications}
+  \begin{itemize}
+    \item Other credit markets (US corporate, EM sovereigns)
+    \item Multi-factor portfolios beyond momentum
+    \item Different microstructure settings
+  \end{itemize}
+  
+  \vspace{0.5em}
+  
+  \textbf{Open Questions}
+  \begin{enumerate}
+    \item Would nonlinear models improve upon Linear Thompson Sampling?
+    \item Can the framework incorporate costs directly in learning?
+    \item How do methods perform under different market dynamics?
+  \end{enumerate}
+\end{frame}
+
+% =============================================================================
+\section{Conclusion}
+% =============================================================================
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Summary of Contributions}
+
+  \begin{enumerate}
+    \item \textbf{Novel Formulation}
+    \begin{itemize}
+      \item First application of contextual bandits to factor specification selection
+      \item Complete implementation with Linear Thompson Sampling
+    \end{itemize}
+    
+    \vspace{0.3em}
+    
+    \item \textbf{Distribution-Free Uncertainty}
+    \begin{itemize}
+      \item CQR integration maintains $\sim$90\% coverage
+      \item Adapts to regime changes without distributional assumptions
+    \end{itemize}
+    
+    \vspace{0.3em}
+    
+    \item \textbf{Causal Validation}
+    \begin{itemize}
+      \item Counterfactual analysis on identical decision dates
+      \item Falsification tests confirm genuine predictive relationships
+    \end{itemize}
+    
+    \vspace{0.3em}
+    
+    \item \textbf{Empirical Results}
+    \begin{itemize}
+      \item \textbf{7.41\%} improvement over oracle fixed specification
+      \item Statistically significant (15/16 baselines, $p < 0.05$)
+      \item Interpretable policy: short momentum in volatile markets
+    \end{itemize}
+  \end{enumerate}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Central Thesis}
+
+  \begin{center}
+    \Large
+    \textit{Optimal factor specifications are \textbf{not constant} over time.}
+  \end{center}
+  
+  \vspace{1em}
+  
+  \begin{block}{Evidence}
+    \begin{itemize}
+      \item Different momentum windows optimal across market regimes
+      \item 91\% performance gap between best and worst fixed specifications
+      \item Adaptive policy learns to switch based on market state
+    \end{itemize}
+  \end{block}
+  
+  \vspace{0.5em}
+  
+  \begin{block}{Implication for Practitioners}
+    For portfolio managers in evolving markets, adapting specifications to current conditions, rather than historical averages, provides a meaningful improvement in prediction quality.
+  \end{block}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Key Numbers}
+
+  \begin{center}
+    \begin{tikzpicture}
+      % Box 1
+      \node[draw=impaBlue, very thick, rounded corners, minimum width=3.5cm, minimum height=2cm, fill=impaBlue!5] (box1) at (0,0) {};
+      \node[font=\Huge\bfseries, impaBlue] at (0,0.3) {7.41\%};
+      \node[font=\small] at (0,-0.5) {Improvement};
+      
+      % Box 2
+      \node[draw=impaBlue, very thick, rounded corners, minimum width=3.5cm, minimum height=2cm, fill=impaBlue!5] (box2) at (5,0) {};
+      \node[font=\Huge\bfseries, impaBlue] at (5,0.3) {90\%};
+      \node[font=\small] at (5,-0.5) {Coverage};
+      
+      % Box 3
+      \node[draw=impaBlue, very thick, rounded corners, minimum width=3.5cm, minimum height=2cm, fill=impaBlue!5] (box3) at (10,0) {};
+      \node[font=\Huge\bfseries, impaBlue] at (10,0.3) {15/16};
+      \node[font=\small] at (10,-0.5) {Baselines beaten};
+    \end{tikzpicture}
+  \end{center}
+  
+  \vspace{1em}
+  
+  \begin{center}
+    \begin{tikzpicture}
+      % Box 4
+      \node[draw=impaBlue, very thick, rounded corners, minimum width=3.5cm, minimum height=2cm, fill=impaBlue!5] (box4) at (0,0) {};
+      \node[font=\Huge\bfseries, impaBlue] at (0,0.3) {607};
+      \node[font=\small] at (0,-0.5) {Securities};
+      
+      % Box 5
+      \node[draw=impaBlue, very thick, rounded corners, minimum width=3.5cm, minimum height=2cm, fill=impaBlue!5] (box5) at (5,0) {};
+      \node[font=\Huge\bfseries, impaBlue] at (5,0.3) {164k};
+      \node[font=\small] at (5,-0.5) {Predictions};
+      
+      % Box 6
+      \node[draw=impaBlue, very thick, rounded corners, minimum width=3.5cm, minimum height=2cm, fill=impaBlue!5] (box6) at (10,0) {};
+      \node[font=\Huge\bfseries, impaBlue] at (10,0.3) {1,712};
+      \node[font=\small] at (10,-0.5) {Trading days};
+    \end{tikzpicture}
+  \end{center}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}[plain]
+  \begin{center}
+    \vspace{3cm}
+    
+    {\Huge\bfseries\color{impaBlue} Thank You}
+    
+    \vspace{2cm}
+    
+    {\Large Questions?}
+    
+    \vspace{2cm}
+    
+    \footnotesize
+    Code: \url{https://github.com/raphaelrrcoelho/crl-factor-momentum-building-idex-cdi/}\\[0.3em]
+    Data: \url{https://idex.jgp.com.br/idex-cdi-geral/}
+  \end{center}
+\end{frame}
+
+% =============================================================================
+% BACKUP SLIDES
+% =============================================================================
+
+\appendix
+
+\begin{frame}{Backup Slides}
+  \begin{center}
+    {\Large\bfseries Additional Material}
+  \end{center}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Complete Baseline Performance Table}
+  \footnotesize
+  \begin{table}
+    \centering
+    \begin{tabular}{lrrrr}
+      \toprule
+      \textbf{Model} & \textbf{Loss} & \textbf{NW SE} & \textbf{CI Low} & \textbf{CI High} \\
+      \midrule
+      CRL & 0.00783 & 0.00033 & 0.00722 & 0.00854 \\
+      \midrule
+      w10\_h10 & 0.01498 & 0.00077 & 0.01353 & 0.01656 \\
+      w10\_h21 & 0.01307 & 0.00110 & 0.01128 & 0.01490 \\
+      w10\_h42 & 0.01163 & 0.00115 & 0.00946 & 0.01398 \\
+      w10\_h63 & 0.01001 & 0.00086 & 0.00842 & 0.01181 \\
+      w21\_h10 & 0.01264 & 0.00033 & 0.01203 & 0.01329 \\
+      w21\_h21 & 0.01288 & 0.00105 & 0.01107 & 0.01481 \\
+      w21\_h42 & 0.01046 & 0.00081 & 0.00904 & 0.01205 \\
+      w21\_h63 & 0.00846 & 0.00050 & 0.00758 & 0.00944 \\
+      w42\_h10 & 0.01434 & 0.00056 & 0.01340 & 0.01545 \\
+      w42\_h21 & 0.01266 & 0.00128 & 0.01059 & 0.01484 \\
+      w42\_h42 & 0.01191 & 0.00125 & 0.00969 & 0.01460 \\
+      w42\_h63 & 0.00996 & 0.00092 & 0.00839 & 0.01194 \\
+      w63\_h10 & 0.01412 & 0.00061 & 0.01313 & 0.01537 \\
+      w63\_h21 & 0.01292 & 0.00134 & 0.01076 & 0.01528 \\
+      w63\_h42 & 0.01212 & 0.00137 & 0.00975 & 0.01494 \\
+      w63\_h63 & 0.00979 & 0.00082 & 0.00839 & 0.01152 \\
+      \bottomrule
+    \end{tabular}
+  \end{table}
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Interval Score Derivation}
+
+  The interval score is a \textbf{proper scoring rule} for the interval forecasts.
+  
+  \vspace{0.5em}
+  
+  \textbf{Definition:}
+  \[
+    S_\alpha([l, u], y) = (u - l) + \frac{2}{\alpha}(l - y)\mathbb{I}(y < l) + \frac{2}{\alpha}(y - u)\mathbb{I}(y > u)
+  \]
+  
+  \textbf{Decomposition:}
+  \begin{itemize}
+    \item $(u - l)$: Width penalty (sharpness)
+    \item $\frac{2}{\alpha}(l - y)\mathbb{I}(y < l)$: Lower violation penalty
+    \item $\frac{2}{\alpha}(y - u)\mathbb{I}(y > u)$: Upper violation penalty
+  \end{itemize}
+  
+  \vspace{0.5em}
+  
+  \textbf{Properties:}
+  \begin{enumerate}
+    \item Proper: minimized by true $(1-\alpha)$ quantile interval
+    \item Combines calibration and sharpness
+    \item Elicitable: has unique Bayes act
+  \end{enumerate}
+  
+  \footnotesize
+  Reference: Gneiting \& Raftery (2007), ``Strictly Proper Scoring Rules''
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Sherman-Morrison Formula}
+
+  \textbf{Problem:} Update $(\mathbf{A} + \mathbf{u}\mathbf{v}^\top)^{-1}$ given $\mathbf{A}^{-1}$.
+  
+  \vspace{0.5em}
+  
+  \textbf{Sherman-Morrison Formula:}
+  \[
+    (\mathbf{A} + \mathbf{u}\mathbf{v}^\top)^{-1} = \mathbf{A}^{-1} - \frac{\mathbf{A}^{-1}\mathbf{u}\mathbf{v}^\top\mathbf{A}^{-1}}{1 + \mathbf{v}^\top\mathbf{A}^{-1}\mathbf{u}}
+  \]
+  
+  \textbf{Application to Thompson Sampling:}
+  
+  When a new observation $(\boldsymbol{\phi}_t, r_t)$ arrives for action $a$:
+  \begin{align*}
+    \mathbf{A}_{a,t+1} &= \mathbf{A}_{a,t} + \boldsymbol{\phi}_t\boldsymbol{\phi}_t^\top \\
+    \mathbf{V}_{a,t+1} &= \mathbf{V}_{a,t} - \frac{\mathbf{V}_{a,t}\boldsymbol{\phi}_t\boldsymbol{\phi}_t^\top\mathbf{V}_{a,t}}{1 + \boldsymbol{\phi}_t^\top\mathbf{V}_{a,t}\boldsymbol{\phi}_t}
+  \end{align*}
+  
+  \textbf{Complexity:} $O(d^2)$ vs.\ $O(d^3)$ for direct inversion.
+  
+  \vspace{0.3em}
+  
+  \footnotesize
+  \textbf{Numerical stability:} Periodic recomputation and diagonal regularization when condition number degrades.
+\end{frame}
+
+% -----------------------------------------------------------------------------
+\begin{frame}{Regret Bounds for Linear Thompson Sampling}
+
+  \textbf{Theorem} (Agrawal \& Goyal, 2013)
+  
+  For linear stochastic bandits with $K$ actions in $\R^d$, Thompson Sampling achieves
+  \[
+    \E[R_T] = \tilde{O}\left(d\sqrt{T}\right)
+  \]
+  where $\tilde{O}$ suppresses polylogarithmic factors.
+  
+  \vspace{0.5em}
+  
+  \textbf{Assumptions:}
+  \begin{enumerate}
+    \item Rewards: $r_t = \boldsymbol{\phi}_t^\top\boldsymbol{\theta}^* + \epsilon_t$ with sub-Gaussian noise
+    \item Features: $\|\boldsymbol{\phi}_t\| \leq L$ bounded
+    \item Parameter: $\|\boldsymbol{\theta}^*\| \leq S$ bounded
+  \end{enumerate}
+  
+  \vspace{0.5em}
+  
+  \textbf{Implication:} Regret grows sublinearly $\Rightarrow$ average regret $\to 0$.
+  
+  \vspace{0.3em}
+  
+  \textbf{Note:} Our setting violates stationarity assumption (markets change), but Thompson Sampling empirically adapts well to non-stationarity through continuous posterior updates.
+\end{frame}
+
+\end{document}

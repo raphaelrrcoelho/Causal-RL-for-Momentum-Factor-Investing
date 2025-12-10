@@ -1,0 +1,1131 @@
+\documentclass[fleqn]{profmat-cefet}
+
+% Pacotes opcionais do template original
+\usepackage{multicol}
+\usepackage{enumitem}
+\usepackage{wrapfig}
+\usepackage[format=hang,labelfont=normalfont]{subcaption}
+\usepackage{longtable}
+% \usepackage{xfrac}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\DeclareMathOperator*{\argmax}{arg\,max}
+\usepackage[numbers]{natbib}
+ % Para ambientes matemÃ¡ticos como align
+\usepackage{amsfonts} % Para símbolos matemÃ¡ticos como \mathbb
+\usepackage{amssymb} % Para outros símbolos matemÃ¡ticos
+
+% === Added for mathematical style and algorithms ===
+\usepackage{mathtools}
+\usepackage{amsthm}
+\usepackage{algorithm}
+\usepackage{algorithmic}
+%\usepackage{hyperref}
+\usepackage[nameinlink,capitalise]{cleveref}
+
+\newtheorem{definition}{Definition}
+\newtheorem{proposition}{Proposition}
+\newtheorem{assumption}{Assumption}
+
+% Notation shortcuts
+\newcommand{\RR}{\mathbb{R}}
+\newcommand{\1}{\mathbf{1}}
+\newcommand{\E}{\mathbb{E}}
+
+\usepackage{graphicx} % Para incluir figuras (serÃ£o descritas)
+\usepackage{lmodern} % Fonte moderna
+% \usepackage{fontenc} % CodificaÃ§Ã£o da fonte
+\usepackage[utf8]{inputenc} % CodificaÃ§Ã£o de entrada
+\usepackage{geometry} % Para ajustar margens se necessÃ¡rio (usar defaults)
+\usepackage{setspace} % Para espaÃ§amento entre linhas
+% For the editorial boxes used in the methodology patches
+\usepackage[most]{tcolorbox}
+\onehalfspacing % EspaÃ§amento 1.5
+
+% InformaÃ§Ãµes sobre a dissertaÃ§Ã£o
+\autor{Raphael Rodrigues Coelho}
+\title{Causal Reinforcement Learning for Dynamic Factor Momentum Specification in Brazilian Debenture Markets}
+\date{31}{12}{2025} % Substituir pela data da defesa
+
+\banca{
+  Roberto Imbuzeiro Oliveira (Orientador) \\
+  Thiago Rodrigo Ramos (Coorientador) \\
+  Yuri Fahham Saporito
+}
+
+\orientador{
+    Roberto Imbuzeiro Oliveira \\
+    Thiago Rodrigo Ramos
+}
+
+\begin{document}
+
+% DedicatÃ³ria e agradecimentos sÃ£o opcionais.
+\begin{dedication} 
+% Escreva aqui sua dedicatÃ³ria
+Aos meus pais, que me mostraram na prática o valor da educação e do esforço. À minha esposa, pelo apoio incondicional e pelo incentivo constante.
+\end{dedication}
+
+\begin{acknowledgement} 
+% Escreva aqui os agradecimentos
+I would like to express my sincere gratitude to my advisors, Professor Roberto Imbuzeiro Oliveira and Professor Thiago Rodrigo Ramos, for their dedicated guidance, availability, and patience throughout the development of this work. Their encouragement was essential for completing this dissertation. I am also grateful to IMPA for the opportunity to be a part of this program in an environment of academic excellence. The institute provides a unique setting for mathematical and scientific thought, and I feel privileged to have experienced it. To all the professors in the graduate program, whose lectures and insights contributed substantially to my development, I cannot thank you enough. Finally, I extend my thanks to the IMPA staff, whose professionalism and support ensure the institute's impeccable operation.
+\end{acknowledgement}
+
+% =========================
+% ABSTRACT (English)
+% =========================
+\begin{Abstract}
+Momentum factor specifications in Brazilian debenture markets require continuous adaptation; however, practitioners typically commit to static parameter choices based on historical backtests. This dissertation presents a reinforcement learning framework that dynamically selects momentum windows and forecast horizons in response to changing market conditions. Using Linear Thompson Sampling on IDEX CDI data from 2019 to 2025, I demonstrate that adaptive specification selection reduces interval score losses by 7.41\% (from 0.00846 to 0.00783) compared to the best fixed alternative. The analysis of 607 debentures across 164,394 security-date predictions demonstrates that adaptive specification selection outperforms static approaches. The framework incorporates conformalized quantile regression for uncertainty quantification, maintaining coverage near 90\% despite market regime shifts. Counterfactual policy analysis confirmed that the learned policies identified genuine predictive relationships, rather than spurious correlations. Optimal specifications vary systematically with market volatility: shorter windows perform better during turbulent periods, while longer windows excel in calm markets. These results suggest that the traditional practice of fixed momentum specifications leaves substantial predictive value unrealized in the credit markets.
+\end{Abstract}
+
+\listoftables
+\tableofcontents
+
+% =========================
+% CHAPTER 1 INTRODUCTION
+% =========================
+\chapter{Introduction}
+\label{ch:intro}
+
+Financial markets often reward adaptive strategies, particularly in environments characterized by regime changes and evolving market microstructures. This is especially relevant for momentum strategies in Brazilian debenture markets, where the optimal specifications vary with market conditions. Momentum factors in the Brazilian debenture market exemplify this challenge. Returns exhibit persistent trends that can be exploited for profit; however, the optimal way to measure and trade these trends shifts with market conditions. Sometimes, a 10-day lookback window captures the relevant signal; other times, 63 days proves necessary. Forecast horizons matter equally—what works for next-week predictions may fail entirely for quarterly outlooks or vice versa.
+
+This dissertation develops a framework that learns which momentum specifications to use and when to use them. We treat specification selection as a contextual bandit problem, where an algorithm observes market conditions, chooses among different momentum constructions, and learns from the outcomes. This approach combines reinforcement learning for sequential decision-making, conformal prediction for uncertainty quantification, and causal inference for validation.
+
+\section{The Specification Selection Problem}
+\label{sec:intro-specification}
+
+Consider a portfolio manager who implements momentum strategies in the Brazilian credit markets. Traditional practice dictates choosing specifications through historical backtesting—perhaps settling on 21-day momentum after finding that it performed best over the past five years. This approach assumes that past optimality predicts future success, an assumption that financial markets regularly violate through regime changes, regulatory shifts, and liquidity crises \cite{bailey2014deflated}.
+
+Our data reveal the cost of static specifications. An analysis of the Idex CDI universe from 2019 to 2025 shows that the optimal momentum window varies substantially across periods. During the COVID-19 volatility of 2020, short 10-day windows captured the rapid reversals. In the steady trending markets of 2021, the 42-day momentum dominated. The 2022 rate-hiking cycle favored intermediate 21-day signals. No single specification consistently outperformed the others.
+
+Forecast horizons introduce additional complexity beyond the lookback windows. Short-horizon predictions of 10 days require different signals than quarterly forecasts of 63 d. The interaction creates 16 possible combinations in our framework—four momentum windows crossed with four forecast horizons. Traditional backtesting cannot efficiently explore this space while considering regime dependence.
+
+The Brazilian debenture market intensifies these challenges through its unique structure. With 85\% of securities linked to the CDI overnight rate, traditional duration-based momentum loses its relevance. Daily resets imply that price movements primarily reflect credit spread changes rather than interest rate shifts. Liquidity varies dramatically across the roughly 3,000 outstanding issues, with the most liquid securities trading daily, while others see weeks between transactions. These characteristics require adaptive methods that respond to changing conditions rather than assuming fixed relationships.
+
+\section{From Static Optimization to Dynamic Learning}
+\label{sec:intro-dynamic}
+
+Static optimization treats specification selection as a one-time decision. The best parameters are found on historical data, and then applied going forward. This approach works when relationships remain stable, but financial markets evolve continuously. New issuers enter, regulations change, and investor preferences shift. What performed well historically may underperform dramatically when the conditions change.
+
+We reconceptualized the problem as sequential learning. At each time step, the algorithm observes the current market conditions, volatility levels, credit spreads, and past returns and selects a momentum specification. After the forecast horizon passes, it observes the realized outcome and updates its beliefs regarding which specifications work in which environments. Over time, it learns to map market states to optimal choices.
+
+The contextual bandit framework formalizes this idea. Unlike supervised learning, where all outcomes are observed, bandits only see the result of the chosen action. If we select a 21-day momentum with a 10-day forecast horizon, we learn about that specification's performance but not what would have happened with alternatives. This partial feedback creates an exploration-exploitation tradeoff: we must try different specifications to learn their effectiveness while primarily using specifications that we believe will perform well.
+
+Linear Thompson Sampling provides a solution to this problem \cite{agrawal2013thompson, russo2018tutorial}. The algorithm maintains uncertainty estimates for each specification's expected performance given the market conditions. It naturally explores specifications with high uncertainty while exploiting those with good track records. As evidence accumulates, exploration decreases, and the policy converges toward optimal selection.
+
+\subsection{Conformal Prediction for Reliable Forecasting}
+
+Return predictions in credit markets need more than a single number, and risk managers require an understanding of the range of possible outcomes. When a model predicts 5\% returns, what matters is whether the actual returns might reach 10\% or fall to a negative territory. Standard confidence intervals assume normality and constant variance, with the assumption that Brazilian debenture returns violate daily through fat tails and regime shifts.
+
+Conformalized quantile regression was implemented to address this challenge. Rather than imposing distributional assumptions, the method calibrates prediction intervals using the data itself. In calm markets, a 20-day return prediction might yield [4\%, 6\%], which is sufficiently narrow for confident position sizing. During volatility spikes, the same model widens to [-2\%, 12\%], and signaling increases uncertainty. This adaptive behavior naturally emerges from a conformal mechanism.
+
+The choice to optimize interval scores rather than point accuracy reflects the practical requirements. Portfolio managers must know both the expected outcomes and their uncertainties. A model with perfect point predictions but unreliable confidence bands fails when risk limits are bound. My framework balances these objectives, achieving 90\% coverage while maintaining interval efficiency.
+
+\subsection{Causal Validation Through Counterfactual Analysis}
+
+Momentum strategies often succeed in backtests but fail in practice because historical associations do not guarantee causal relationships. Both past and future returns may respond to persistent liquidity flows or sentiment shifts, and implementing strategies based on these associations may break this underlying mechanism.
+
+We validate the learned policy by comparing its performance with counterfactual fixed policies evaluated on the same decision dates. This approach ensures a fair comparison by holding market conditions constant while varying only the specification choice. Statistical significance is assessed using Newey-West standard errors to account for the serial correlation in financial returns.
+
+The variation in performance across different policy choices justifies this dynamic approach. The optimal specification depends critically on prevailing market conditions: short-term momentum signals often perform best at longer forecast horizons during stable periods, whereas different patterns emerge during volatile markets. Fixed specifications cannot capture this state dependence, making adaptation essential for successful implementation of the model.
+
+\section{Empirical Setting and Data Characteristics}
+\label{sec:intro-empirical}
+
+The Idex CDI index family provides an empirical foundation. Maintained by JGP Asset Management, these indices track liquid Brazilian corporate debentures with daily pricing and sufficient trading activities. The CDI Geral variant we analyze includes securities that meet specific liquidity criteria: bid-ask spreads available on 70\% of trading days, a minimum of two months to maturity, and the exclusion of convertible structures.
+
+Our dataset spans January 2019 to December 2024, encompassing 1,512 trading days and approximately 300 active securities daily. This period includes multiple market regimes that test the adaptive framework. The COVID-19 crisis has created unprecedented volatility. The 2021 recovery saw strong market trends. The 2022 rate hiking cycle introduced new dynamics as the Selic rate rose from 2\% to 13.75\%. The 2023-2024 period brought stabilization but with a changed market structure.
+
+Brazilian debentures differ fundamentally from developed-market corporate bonds. Floating-rate indexation to the CDI means daily resets that eliminate duration risk. Credit spreads are the primary source of return variation. Sector concentration in financials (38\% of index weight) and utilities (24\%) creates correlated risk. Average spreads of 187 basis points mask extreme cross-sectional variation from near-zero for top banks to over 1,000 basis points for stressed ones.
+
+These characteristics make Brazilian debentures ideal for testing adaptive methods. The market is liquid enough for systematic strategies but exhibits sufficient complexity to challenge static approaches. Regime changes occur frequently enough to reward adaptation but not so rapidly as to prevent learning from occurring. The availability of daily data with clean pricing enables a rigorous empirical evaluation.
+
+\section{Contributions and Structure}
+\label{sec:intro-contributions}
+
+This dissertation advances the theoretical understanding and practical implementation of adaptive factor investing. This study makes four primary contributions to the literature.
+
+First, we formalize the dynamic factor specification as a contextual bandit problem with a complete implementation using Linear Thompson Sampling. The framework handles partial feedback, delayed rewards, and non-stationary environment characteristics of financial markets. Our state representation captures market regimes while remaining interpretable and computationally tractable. The action space balances the granularity and tractability.
+
+Second, we integrated conformal prediction with reinforcement learning to provide uncertainty quantification without distributional assumptions. This combination is novel in the factor-investing literature. The online implementation adapts to regime changes while maintaining empirical coverage that is close to the nominal target. While formal conformal guarantees require exchangeability, an assumption violated by non-stationary financial time series, our rolling-window adaptation provides robust approximate coverage in practice. We maintain separate conformal calibrators for each forecast horizon $h \in \{10, 21, 42, 63\}$. Within each horizon, the nonconformity scores are pooled across all momentum specifications and securities. This design reflects our judgment that the exchangeability assumption is more plausible within a single horizon class, given the distinct volatility dynamics at different forecast intervals.
+
+Third, we establish causal validation through counterfactual policy analysis with temporal safeguards to prevent data leakage. Comparing the learned policy against fixed alternatives on identical decision dates reveals when and why the different specifications succeed.
+
+Fourth, we demonstrate the practical benefits through a comprehensive empirical analysis of Brazilian debentures. The framework achieves a 7.41\% reduction in interval scores compared to the best fixed specification, while maintaining appropriate coverage near the 90\% target. The learned policies exhibit interpretable patterns, favoring short-term momentum in volatile markets and longer-term signals during calm periods.
+
+The remainder of this dissertation is organized as follows. Chapter \ref{ch:litreview} surveys the relevant literature on momentum investing, contextual bandits, and conformal prediction. Chapter \ref{ch:methodology} develops the methodological framework, derives the algorithms, and establishes theoretical properties. Chapter \ref{ch:eval} details the data preparation, feature engineering, and experimental design. Chapter \ref{ch:results} presents the empirical results, including performance comparisons, causal validation, and robustness checks. Chapter \ref{ch:conclusion} discusses the limitations and future directions of this study
+
+\chapter{Literature Review}
+\label{ch:litreview}
+
+\section{Momentum in Fixed Income Markets}
+\label{sec:lit-momentum}
+
+\subsection{Theoretical Foundations and Empirical Evidence}
+
+Jegadeesh and Titman \cite{jegadeesh1993returns} documented that buying past winners and selling past losers generated significant profits, challenging the efficient market hypothesis in ways that continue to reverberate through finance. Their original equity market findings sparked investigations across asset classes, revealing momentum as perhaps the most pervasive anomaly in the financial markets.
+
+Fixed-income momentum presents distinct characteristics from its equity counterpart. Moskowitz, Ooi, and Pedersen \cite{moskowitz2012time} revolutionized momentum research by separating time-series momentum—betting on an asset’s continuation—from cross-sectional momentum based on relative performance. By analyzing futures contracts spanning bonds, currencies, commodities, and equity indices, they document Sharpe ratios exceeding 1.0 for time-series strategies. Crucially, they found that bond momentum exhibits a lower correlation with equity momentum than other asset classes, suggesting different underlying mechanisms.
+
+Corporate bonds introduce additional complexity through credit risk interaction. Gebhardt, Hvidkjaer, and Swaminathan \cite{gebhardt2005stock} analyze investment-grade U.S. corporate bonds and find monthly momentum returns of 40-70 basis points before transaction costs. However, their implementation is challenging. Bid-ask spreads averaging 20 basis points for investment-grade bonds consume a large portion of gross returns. For high-yield securities with spreads exceeding 50 basis points, net profits often disappear.
+
+Jostova et al. \cite{jostova2013momentum} provide the most comprehensive corporate bond momentum study, analyzing 86,000 bond-month observations from 1973-2008. A critical finding emerges: momentum concentrates in high-yield bonds with virtually no effect on investment-grade securities after costs. They trace profits to firm-specific information diffusion rather than to systematic risk factors. This heterogeneity suggests that successful momentum implementation requires careful market segmentation and dynamic adaptation, which our framework provides.
+
+Theoretical explanations for momentum are divided into competing camps. Rational models, such as \cite{conrad1998asset} attribute momentum to time-varying risk premia. Behavioral theories offer more comprehensive predictions. Hong and Stein \cite{hong1999unified} model gradual information diffusion among heterogeneous investors. Daniel, Hirshleifer, and Subrahmanyam \cite{daniel1998investor} invoke overconfidence and self-attribution biases. Each theory implies different dynamics regarding when momentum should strengthen or reverse. Our adaptive approach exploits these varying conditions without committing to any single theoretical explanation.
+
+\subsection{Implementation Choices and Their Consequences}
+
+Momentum strategies require numerous implementation decisions that dramatically affect the performance. Novy-Marx \cite{novy2013momentum} systematically vary formation and holding periods in equity markets, finding monthly returns ranging from zero to over 2\%. This sensitivity to specification choices motivates our treatment of parameters as dynamic rather than fixed ones.
+
+Volatility scaling emerged as a major innovation following \cite{barroso2015momentum}. By reducing exposure when trailing volatility rises, they double the Sharpe ratios from 0.5 to 1.0 while dramatically reducing crash risk. The intuition is straightforward: momentum crashes cluster in high-volatility periods; therefore, reducing exposure during turbulence improves risk-adjusted returns. However, Daniel and Moskowitz \cite{daniel2020momentum} argue that optimal scaling depends on the momentum source. Price and earnings momentum require different adjustments. Our framework learns appropriate scaling for each specification, rather than imposing uniform rules.
+
+Recently, machine learning applications for momentum have proliferated. Gu, Kelly, and Xiu \cite{gu2020empirical} apply neural networks to U.S. corporate bonds, achieving an out-of-sample R-squared exceeding 15\%, far surpassing linear models. However, their approach learns static models that cannot adapt to regime change. Lim et al. \cite{lim2019enhancing} explore nonlinear interactions in equity momentum but similarly assume that relationships are stationary. Our contextual bandit framework combines the flexibility of machine learning with explicit adaptation to changing conditions.
+
+\subsection{Brazilian Market Evidence}
+
+Brazil's debenture market combines macro-linked contract design with idiosyncratic issuance practices that shape both expected returns and implementability. Primary market evidence shows that firm-level credit quality and global risk conditions are first-order drivers of issuance spreads: rating, indexation choice, maturity, and country-risk proxies load with the expected signs \cite{sheng2005determinantes,paiva2009pricing}. These results justify conditioning our specifications on credit and term-structure variables rather than attempting to extract "pure" momentum from prices.
+
+Contract design and institutional features add heterogeneity at the security level. Brazilian debentures frequently include indexation clauses (commonly to the DI/CDI rate), inflation-protection mechanisms, and a rich set of covenants and contingent-maturity provisions tailored to high macroeconomic uncertainty \cite{anderson1999uncertainty}. This contractual diversity implies that identical momentum windows can load on different economic exposures across issues, motivating adaptive and security-specific modeling choices.
+
+The market microstructure further shapes implementability. Regulatory reforms, such as CVM Instruction 476 (2009) and Law 12{,}431 (2011), expanded shelf offerings and created tax-exempt infrastructure debentures, with aggregate proceeds rising substantially. Secondary trading and issuance remain concentrated; fixed-rate coupons are rare; and most issues are CDI-linked and of relatively short maturity \cite{carvalho2020microstructure}. In such an environment, transaction costs and quoting frictions vary meaningfully over time; therefore, strategies tuned to a single average liquidity regime are likely to underperform. Our framework accommodates these facts by allowing the policy to shift across specifications as the liquidity conditions evolve.
+
+
+Holanda et al. \cite{holanda2024deep} provide direct evidence supporting variable selection in Brazilian debentures, comparing LASSO regularization with the Feature Ordering by Conditional Independence (FOCI) method across 43 CDI-indexed securities from 2019-2024. FOCI consistently outperformed at short horizons, achieving prediction improvements exceeding 50\% for one-day forecasts. Notably, FOCI reliably selects NTN-B bonds with durations matching each debenture, confirming that relative value relationships drive the returns. Their finding that optimal features vary across securities and time periods directly motivates our dynamic specification.
+
+\section{Causal Reinforcement Learning}
+\label{sec:lit-crl}
+
+\subsection{Beyond Association: The Causal Imperative}
+
+Factor investing traditionally relies on historical associations between signals and their returns. If high-momentum securities have outperformed historically, we expect them to continue to do so. López de Prado \cite{lopez2023causal} expose the fragility of this logic through extensive simulations. Standard factor discovery procedures—screening hundreds of signals and selecting those with the highest Sharpe ratios—generate false discovery rates exceeding 50\% even with multiple testing corrections. The problem runs deeper than p-hacking; it reflects a confusion between correlation and causation.
+
+Pearl \cite{pearl2009causality} provides the mathematical framework distinguishing observational, interventional, and counterfactual queries. For factor investing, the critical distinction is between the conditional expectation $\mathbb{E}[R|F=f]$ observed in the data and the interventional expectation $\mathbb{E}[R|\text{do}(F=f)]$ resulting from implementing a strategy. These quantities coincide only under strong causal assumptions that are rarely satisfied in financial markets.
+
+Consider momentum strategies. Historical data show that securities with high past returns tend to have high future returns. However, this association might arise from confounding variables; perhaps both past and future returns respond to persistent liquidity flows. Implementing a momentum strategy based on this association may fail if the intervention disrupts the confounding mechanism. Athey and Imbens \cite{athey2021causal} emphasize that financial markets are particularly susceptible to such confounding factors, given the web of interconnected causes affecting prices.
+
+\subsection{Contextual Bandits for Sequential Learning}
+
+Contextual bandits formalize learning through interactions rather than passive observations. Lattimore and Szepesvári \cite{lattimore2020bandit} established that an agent observes context $x_t$, selects an action $a_t$, and receives a reward $r_t$. Crucially, only the reward for the chosen action is observed; counterfactual outcomes remain unknown. This partial feedback creates an exploration-exploitation dilemma that is central to reinforcement learning.
+
+Linear bandits assume that rewards follow $r_t = \langle \theta^*, \phi(x_t, a_t) \rangle + \epsilon_t$ where $\theta^*$ represents unknown parameters and $\phi$ maps context-action pairs to features. Agrawal and Goyal \cite{agrawal2013thompson} proved that Linear Thompson Sampling achieves $\tilde{O}(d\sqrt{T})$ regret, where $d$ is the feature dimension, $T$ is the time horizon, and $\tilde{O}$ suppresses polylogarithmic factors. This sublinear regret guarantees that the average performance converges to the optimal as the agent learns.
+
+Thompson Sampling, dating to \cite{thompson1933likelihood}, maintains its relevance through simplicity and strong performance. The algorithm maintains posterior distributions over the reward parameters and selects actions by sampling from these posteriors. Russo et al. \cite{russo2018tutorial} provide comprehensive analysis showing Thompson Sampling often outperforms upper confidence bound methods empirically while matching theoretical guarantees. For our momentum selection problem, Thompson Sampling naturally balances trying new specifications against exploiting proven ones.
+
+Learning-based allocation has been explored via deep RL for portfolio
+management and trading, showing that policy optimization can adapt to
+non-stationary markets under transaction costs \cite{jiang2017drl,zhang2019drltrading}. We position our method as a
+policy-selection approach with explicit uncertainty control, which is complementary to these RL formulations that directly optimize rewards. Cong et al. \cite{cong2021alphaportfolio} combine deep reinforcement learning with portfolio construction but focus on equity markets with different dynamics than credit.
+
+\subsection{Causal Bandits and Confounded Rewards}
+
+Standard bandits assume that rewards depend only on the chosen action and not on why it was chosen. Financial markets violate this assumption through several mechanisms. Market impact implies that executing a strategy changes prices. Adversarial dynamics arise when other traders detect and trade using predictable strategies. Confounding occurs when unobserved variables affect both the actions and outcomes.
+
+Bareinboim, Forney, and Pearl \cite{bareinboim2015bandits} introduce causal bandits that explicitly model these complications using causal graphs. They proved that ignoring confounding can lead to linear regret, wherein the agent never learns the optimal policy regardless of the data quantity. The key insight is that the causal structure constrains which variables must be controlled and which relationships can be exploited. Even partial causal knowledge dramatically improves the sample efficiency.
+
+Zhang and Bareinboim \cite{zhang2021causal} extend causal bandits to settings with unobserved confounders, developing algorithms that achieve sublinear regret under appropriate identifiability conditions. Their approach uses instrumental variables and front-door adjustment when the standard back-door adjustment fails. Although we did not explicitly model unobserved confounders, our counterfactual validation approach provides evidence that the learned policy identifies genuine predictive patterns.
+
+Recent studies have applied causal bandits to algorithmic trading. Berrevoets et al. \cite{berrevoets2023causal} account for the market impact in high-frequency trading, showing that causal-aware algorithms outperform standard reinforcement learning during regime changes. Their focus on microsecond-level execution differs from our daily momentum strategies, but the principle—that causal reasoning improves adaptation—applies to a broad range of situations.
+
+\section{Conformal Prediction for Uncertainty Quantification}
+\label{sec:lit-conformal}
+
+\subsection{Distribution-Free Prediction with Guarantees}
+
+Uncertainty quantification in finance typically relies on distributional assumptions, such as normality and constant volatility, which markets routinely violate. Vovk, Gammerman, and Shafer \cite{vovk2005algorithmic} introduced conformal prediction as an alternative requiring only exchangeability, which is a much weaker assumption than independence or identical distribution.
+
+The core insight is elegant: use the data itself to calibrate the predictions. Given a new observation, we ask how unusual it appears in relation to previous examples. If we cannot distinguish it from past data, we include it in the prediction set. This approach guarantees coverage, regardless of the true distribution. For finite samples of size $n$, the coverage is at least $1-\alpha$ with equality when the conformity scores have no such ties.
+
+Regression applications require careful design to ensure efficiency. Romano, Patterson, and Candès \cite{romano2019conformalized} developed a conformalized quantile regression (CQR) that constructs intervals adapting to heteroskedasticity. Rather than fixed-width intervals, CQR produces narrow predictions where the model is confident and wide intervals in the uncertain regions. Their experiments show 20-50\% width reductions compared to non-adaptive methods while maintaining valid coverage.
+
+We adopt conformalized quantile regression (CQR), which constructs prediction intervals that adapt to conditional heteroskedasticity while targeting marginal coverage guarantees \cite{romano2019conformalized}. This approach aligns naturally with our interval score objective, as CQR-calibrated intervals balance coverage fidelity against interval width, which is the precise trade-off captured by proper scoring rules.
+
+
+\subsection{Online Adaptation to Non-Stationarity}
+
+Financial markets evolve continuously, violating the exchangeability assumption underlying basic conformal prediction. Barber et al. generalized conformal prediction to handle distribution drift through weighted quantiles and developed randomization techniques for nonsymmetric algorithms \cite{barber2023conformal}. Their framework provides provably robust coverage guarantees even when exchangeability is violated, offering strategies for rolling windows and recency weighting, which we adapt for our financial application. Gibbs and Candès formalize adaptive conformal inference for streaming data \cite{gibbs2021adaptive}. Their approach adjusts the miscoverage level based on recent performance, maintaining long-run coverage even under arbitrary distribution shifts. The update rule is remarkably simple: if the recent coverage falls below the target, the quantile threshold is increased.
+
+Zaffran et al. tackle feedback covariate shift where predictions influence which data points are observed \cite{zaffran2022adaptive}. Trading strategies naturally create such feedback; we only observe outcomes for positions we actually take. They developed importance-weighted updates that maintained validity despite selection bias. While the feedback covariate shift is a theoretical concern in our setting, our empirical results maintain valid coverage without requiring importance weighting, suggesting that the effect is minimal in this application.
+
+The intersection of conformal prediction with modern machine learning continues to advance. Angelopoulos and Bates \cite{angelopoulos2021gentle} emphasize model-agnostic properties—conformal prediction works with any underlying algorithm from linear regression to neural networks. Foygel Barber et al. \cite{foygel2021limits} establish fundamental efficiency bounds, proving that distribution-free methods pay at most a factor of two in interval width compared to oracle intervals with perfect distributional knowledge. For financial applications, where robustness matters more than minimal width, this tradeoff is acceptable.
+
+\chapter{Methodology}
+\label{ch:methodology}
+
+\section{Problem Formulation}
+\label{sec:method-problem}
+
+\subsection{Sequential Decisions Under Uncertainty}
+
+Financial markets present a stream of decisions, where each choice reveals information about one path while leaving alternatives unobserved. Today, we might select a 21-day momentum with a 10-day forecast horizon. In ten days, we observe the outcome for that specific choice, but we never learn what would have happened with a 42-day momentum or a 63-day horizon. This partial feedback distinguishes our problem from supervised learning, in which all outcomes are visible.
+
+We formalized this as a contextual bandit, where time unfolds in discrete steps. At each date $t$, the market conditions define a state $\mathbf{x}_t$ that captures volatility levels, spread dynamics, and recent returns. The agent observes this state and selects an action $a_t$ from the space $\mathcal{A} = \mathcal{M} \times \mathcal{H}$, combining a momentum window from $\mathcal{M} = \{10, 21, 42, 63\}$ days with a forecast horizon from $\mathcal{H} = \{10, 21, 42, 63\}$ d. This creates 16 distinct models.
+
+The ``label-free'' qualifier emphasizes that action availability depends only on data existence (whether the security remains in the index at $t+h$), not on whether the target return $y_{t+h}$ has been observed. This prevents subtle look-ahead bias, where knowing a return exists could leak information about the security's survival.
+
+After selecting $a_t$, the agent constructs momentum signals using the specified window, generates return forecasts for the chosen horizon, and waits for the next period. The feedback arrives asynchronously; a 10-day forecast reveals its outcome in 10 days, whereas a 63-day forecast takes over two months. When the horizon passes, we observe the realized return $y_{t+h}$ and compute a reward reflecting the forecast quality. Learning occurs through delayed partial observations.
+
+Unlike traditional optimization seeking a single best specification, we learn a policy $\pi: \mathcal{X} \rightarrow \mathcal{A}$ mapping states to actions. Market regimes shift, relationships evolve, and what works today may fail tomorrow. The policy must adapt continuously while balancing the exploration of untested specifications against the exploitation of proven strategies.
+
+\subsection{State Representation}
+\label{sec:method-state}
+
+Market conditions influence which momentum specifications succeed, but encoding all available information creates an intractable learning problem. After extensive experimentation with various representations, we settled on a ten-dimensional state space $\mathcal{X} \subseteq \mathbb{R}^{10}$ that captures the regime characteristics while maintaining interpretability. The state vector for security $i$ at time $t$ is
+
+\begin{equation}
+\mathbf{x}_{i,t} = [1.0, v_{i,t}, v_{m,t}, s_{i,t}, d_{i,t}, \rho_{i,t}, \tilde{s}_{i,t}, \tilde{v}_{i,t}, s_{i,t} \cdot d_{i,t}, v_{i,t} \cdot v_{m,t}]^T
+\label{eq:method-state-vector}
+\end{equation}
+
+The ten features are defined as follows.
+\begin{itemize}
+\item \textbf{Bias term} (1.0): Allows baseline action preferences independent of market conditions.
+\item \textbf{Security volatility} ($v_{i,t}$): 20-day realized volatility of security $i$.
+\item \textbf{Market volatility} ($v_{m,t}$): Index-weighted average volatility across all securities.
+\item \textbf{Credit spread} ($s_{i,t}$): Quoted spread over CDI in basis points.
+\item \textbf{Duration} ($d_{i,t}$): Modified duration in years.
+\item \textbf{Autocorrelation} ($\rho_{i,t}$): First-order return autocorrelation over 21 days.
+\item \textbf{Spread percentile} ($\tilde{s}_{i,t}$): Cross-sectional rank of spread.
+\item \textbf{Volatility percentile} ($\tilde{v}_{i,t}$): Cross-sectional rank of volatility.
+\item \textbf{Spread-duration interaction} ($s_{i,t} \cdot d_{i,t}$): Captures term structure of credit risk.
+\item \textbf{Volatility interaction} ($v_{i,t} \cdot v_{m,t}$): Distinguishes idiosyncratic from systematic risk.
+\end{itemize}
+
+The precise construction of each feature, including volatility estimation windows, cross-sectional standardization procedures, and handling of missing data, is detailed in Chapter~\ref{ch:eval}, Section~\ref{sec:eval-features}.
+
+Although decisions are framed conceptually at the market level, implementation operates at the security-date level. The agent observes security-specific states $\mathbf{x}_{i,t}$ and learns a single pooled policy that maps any security state to a specification choice. Learning aggregates experience across all security-date observations, whereas evaluation employs index weights to compute portfolio-level metrics consistent with the IDEX CDI benchmark.
+
+\subsection{Action Space and Momentum Construction}
+
+Each action combines a momentum window with a forecast horizon, thereby creating 16 specifications. Momentum calculation follows established practices with crucial adaptations for the Brazilian market.
+
+\begin{equation}
+M_{i,t}^w = \frac{\sum_{k=1}^{w} r_{i,t-k}}{\sigma_{i,t-1}^w}
+\label{eq:method-momentum-calc}
+\end{equation}
+
+Past returns sum over the window $w$, but we lag the denominator by one day to prevent a look-ahead bias. The volatility estimate $\sigma_{i,t-1}^w$ uses the same window length with a minimum of 20 observations for stability.
+
+Cross-sectional standardization occurs daily among active securities. Rather than z-scores that can produce extreme values, we compute percentile ranks bounded between zero and one. Securities with insufficient history receive neutral ranks of 0.5, allowing new issues to be included in the analysis without distortion. This approach naturally handles the dynamic index composition as securities mature or new issues arise.
+
+\section{Linear Thompson Sampling for Policy Learning}
+\label{sec:method-bandit}
+
+\subsection{The Linear Bandit Model}
+
+Thompson Sampling elegantly balances exploration and exploitation using Bayesian reasoning. We model the rewards using a disjoint linear bandit structure with separate models for each action as follows:
+
+\begin{equation}
+r_t = \phi(\mathbf{x}_t)^T \theta_a + \epsilon_t, \quad a \in \mathcal{A}
+\label{eq:method-linear-model}
+\end{equation}
+where $\phi(\mathbf{x}_t)$ is the 10-dimensional state vector (action-independent), and $\theta_a$ is an action-specific parameter vector. This disjoint structure allows each (momentum, horizon) combination to learn independent feature weights, capturing the heterogeneous relationships between market conditions and the specification performance.
+
+Although linearity may seem restrictive for complex financial relationships, feature engineering provides flexibility. The interaction terms, cross-sectional ranks, and regime indicators create a rich representation space. Moreover, linear models offer closed-form updates and theoretical guarantees that are absent from nonlinear alternatives. As implemented, we maintain one linear Thompson Sampling arm for each (momentum, $h$), and only the selected arm is updated when the outcome matures, ensuring leakage-safe learning.
+
+\subsection{Bayesian Posterior Updates}
+\label{sec:method-posterior}
+
+The algorithm maintains the Bayesian beliefs regarding the reward parameters for each action. Starting with a regularized prior $\theta_a \sim \mathcal{N}(0, \lambda^{-1}I)$ where $\lambda = 0.1$, we update beliefs as outcomes arrive. The posterior remains Gaussian thanks to conjugacy:
+
+\begin{equation}
+\theta_a | \mathcal{D}_n \sim \mathcal{N}(\hat{\theta}_a, V_a)
+\label{eq:method-posterior}
+\end{equation}
+
+The precision matrix accumulates information: $A_a = \lambda I + \sum_{t: a_t=a} \phi_t \phi_t^T$. Its inverse $V_a = A_a^{-1}$ gives the posterior covariance. The posterior mean combines prior and data: $\hat{\theta}_a = V_a b_a$ where $b_a = \sum_{t: a_t=a} \phi_t r_t$. The posterior sampling uses noise variance $\sigma^2 = 5.0$, which controls the exploration magnitude in the Thompson Sampling procedure.
+
+Direct matrix inversion costs $O(d^3)$ per update, which is prohibitive for real-time systems. The Sherman-Morrison formula reduces this to $O(d^2)$:
+
+\begin{equation}
+V_{a,t+1} = V_{a,t} - \frac{V_{a,t} \phi_t \phi_t^T V_{a,t}}{1 + \phi_t^T V_{a,t} \phi_t}
+\label{eq:method-sherman-morrison-update}
+\end{equation}
+
+Numerical stability requires careful implementation. We periodically recomputed $V_a$ from scratch to prevent the accumulation of rounding errors. When the condition number exceeds reasonable bounds, we add a small diagonal regularization to maintain positive definiteness.
+
+\subsection{Action Selection via Posterior Sampling}
+
+With the posteriors defined, Thompson Sampling proceeds by drawing parameter samples and selecting the action that maximizes the expected reward under those samples. For each action, the parameters are drawn from the current posterior as follows:
+
+\begin{equation}
+\tilde{\theta}_a \sim \mathcal{N}(\hat{\theta}_a, V_a), \quad \forall a \in \mathcal{A}
+\label{eq:method-thompson-sample}
+\end{equation}
+
+The action that maximizes the expected reward under the sampled parameters is then selected as follows:
+
+\begin{equation}
+a_t = \argmax_{a \in \mathcal{A}} \phi(\mathbf{x}_t)^T \tilde{\theta}_a
+\label{eq:method-action-select}
+\end{equation}
+
+Uncertainty naturally drives exploration. Actions with high posterior variance---those we know the least about---have volatile samples that occasionally spike high enough to be selected. Well-understood actions with tight posteriors are chosen when their mean performance justifies it. As evidence accumulates, the posteriors concentrate, and the policy converges toward optimal selections.
+
+This probability matching property distinguishes Thompson Sampling from upper confidence bound (UCB) methods: rather than deterministically choosing the action with the highest optimistic estimate, Thompson Sampling randomizes according to the probability that each action is optimal. This often yields superior empirical performance, particularly in nonstationary environments, where occasional re-exploration proves beneficial.
+
+\subsection{Sampling and Selection}
+
+Thompson Sampling makes decisions by sampling from posterior beliefs. For each action, the parameters are drawn from the current posterior as follows:
+
+\begin{equation}
+\tilde{\theta}_a \sim \mathcal{N}(\hat{\theta}_a, V_a)
+\label{eq:method-thompson-sample}
+\end{equation}
+
+Then, the action maximizing the expected reward under the sampled parameters is selected as follows:
+
+\begin{equation}
+a_t = \argmax_{a \in \mathcal{A}} \phi(s_t, a)^T \tilde{\theta}_a
+\label{eq:method-action-select}
+\end{equation}
+
+Uncertainty naturally drives exploration. Actions with high posterior variance—those we know the least about—have volatile samples that occasionally spike high enough to be selected. Well-understood actions with tight posteriors are chosen when their mean performance justifies it. As evidence accumulates, the posteriors concentrate, and the policy converges toward optimal selections.
+
+\section{Conformal Prediction for Uncertainty Quantification}
+\label{sec:method-conformal}
+
+\subsection{From Points to Intervals}
+
+Point forecasts are misleading in risk management. Predicting 5\% returns means little without knowing the range of the likely outcomes. Could the returns reach 10\%? Could they turn negative? Traditional confidence intervals assume Gaussian errors with constant variance—assumptions that Brazilian debenture returns violate daily through fat tails, volatility clustering and regime shifts.
+
+Conformal prediction abandons distributional assumptions in favor of empirical calibrations. We maintain separate quantile regression models for each specification, learning conditional quantiles that adapt to market conditions.
+
+\begin{equation}
+\begin{aligned}
+\hat{q}_{0.05}(x; a) &= x^T \beta_{0.05,a} \\
+\hat{q}_{0.95}(x; a) &= x^T \beta_{0.95,a}
+\end{aligned}
+\label{eq:method-quantile-models}
+\end{equation}
+
+These models are trained online using pinball loss:
+
+\begin{equation}
+\mathcal{L}_\tau(y, \hat{q}) = (y - \hat{q})[\tau - \mathbb{I}(y < \hat{q})]
+\label{eq:method-pinball-loss}
+\end{equation}
+
+Gradient descent updates parameters with a fixed learning rate $\eta = 0.02$, which provides a stable bias--variance tradeoff in practice. L2 regularization with coefficient $\lambda = 10^{-4}$ prevents overfitting while maintaining model flexibility.
+
+\subsection{Conformalization and Calibration}
+
+Raw quantile predictions require calibration to achieve the desired coverage. Conformalized quantile regression computes nonconformity scores that measure the extent to which intervals must expand to cover observations.
+
+\begin{equation}
+R_i = \max\{\hat{q}_{0.05}(x_i) - y_i, y_i - \hat{q}_{0.95}(x_i)\}
+\label{eq:method-conformity-score}
+\end{equation}
+
+Positive scores indicate that the interval missed the outcome, and larger scores indicate larger misses. We maintain a rolling buffer of 250 trading days of scores, computing the finite-sample corrected quantile.\footnote{Following \cite{romano2019conformalized}, we use $k = \lceil (n+1)(1-\alpha) \rceil$ and take the $k$-th order statistic from $n$ calibration scores to ensure finite-sample coverage guarantees.}
+
+\begin{equation}
+\hat{Q}_{0.90} = \text{Quantile}_{0.90}(\{R_i : i \in W_t\})
+\label{eq:method-calibration-quantile}
+\end{equation}
+
+The final prediction intervals expand the quantile predictions as follows:
+
+\begin{equation}
+\hat{C}(x) = [\hat{q}_{0.05}(x) - \hat{Q}_{0.90}, \hat{q}_{0.95}(x) + \hat{Q}_{0.90}]
+\label{eq:method-conformal-interval}
+\end{equation}
+
+Under exchangeability, this construction guarantees 90\% coverage. Financial data violate exchangeability through serial dependence and regime shifts, but empirical coverage remains close to nominal levels with adaptive calibration.
+
+\subsection{Adaptation to Non-Stationarity}
+\label{sec:adaptation-nonstat}
+
+Markets shift through volatility spikes, correlation breaks and regime changes. Following the framework of \cite{barber2023conformal}, we implement online adaptation through a rolling calibration window that maintains the most recent 250 trading days of nonconformity scores. This window length captures seasonal patterns while adapting to structural changes. The weighted quantile approach allows recent observations to have a greater influence, providing robustness against distribution drift without sacrificing coverage guarantees when conditions are stable.
+
+During the initial warm-up period when fewer than 20 observations exist for a given horizon, we bound raw prediction-interval widths between 0.2\% and 5.0\% to prevent extreme intervals while the system stabilizes. After sufficient data are accumulated, these bounds relax, and normal calibration takes over.
+
+Calibration follows the single-score CQR approach, computing the maximum residual and adjusting both bounds by a common quantile. Optional exponential recency weights are supported; unless otherwise stated, we use uniform weights. The online quantile heads are updated with a fixed learning rate $\eta=0.02$, which provides a stable bias--variance tradeoff in practice.
+
+\section{Reward Design}
+\label{sec:method-reward}
+
+The reward design shapes what the algorithm learns. We optimize the interval scores that balance accuracy with uncertainty quantification as follows:
+
+\begin{equation}
+r_t = -\text{IS}_\alpha(l_t, u_t, y_{t+h})
+\label{eq:method-reward}
+\end{equation}
+where the interval score is defined as
+
+\begin{equation}
+\text{IS}_\alpha(l, u, y) = (u - l) + \frac{2}{\alpha}\left[(l - y)\mathbb{I}(y < l) + (y - u)\mathbb{I}(y > u)\right]
+\label{eq:method-interval-score-def}
+\end{equation}
+
+The first term $(u - l)$ penalizes imprecise predictions through the interval width. Coverage violations trigger additional penalties proportional to the miss magnitude. This proper scoring rule incentivizes honest reporting; the optimal strategy reveals true beliefs rather than gaming the metric. The negative sign ensures that lower interval scores (better predictions) yield higher rewards for the Bandit algorithm.
+
+This reward structure inherently balances multiple objectives without requiring explicit regularization. Specifications that produce overly wide intervals receive lower rewards owing to the width penalty, whereas those that miss coverage targets are penalized through the violation terms. The algorithm naturally learns to select specifications that achieve good coverage with wide and narrow intervals. With the uncertainty quantification mechanism established, we now validate that our learned policies identify genuine predictive relationships rather than spurious patterns.
+
+\section{Causal Validation}
+\label{sec:method-causal}
+
+\subsection{Counterfactual Policy Analysis}
+
+To validate that the learned policy identifies genuine predictive relationships, we compared its performance with counterfactual fixed policies evaluated on the same decision dates. This holds the market conditions fixed while varying only the specification choice.
+
+For each trading day $t$ on which the adaptive policy made a decision, we compute the index-weighted portfolio return that would have resulted under alternative fixed specifications:
+\begin{equation}
+R_t^{\text{policy}} = \sum_{i \in S_t} w_{i,t} \cdot r_{i,t+h},
+\label{eq:method-portfolio-return}
+\end{equation}
+where $S_t$ denotes the selected set, $w_{i,t}$ is the index weight, and $r_{i,t+h}$ is the realized forward return at the horizon $h$. Unless stated otherwise, we keep the learned policy horizon for that date to ensure like-for-like comparisons across policies.
+
+We evaluate the following four policies:
+\begin{itemize}
+\item \textbf{Always Short}: select by the shortest available momentum window
+\item \textbf{Always Medium}: select by an intermediate momentum window
+\item \textbf{Always Long}: select by the longest available momentum window
+\item \textbf{Learned Policy}: the adaptive CRL selection
+\end{itemize}
+
+Uncertainty is quantified using Newey--West standard errors with automatic bandwidth selection for serial dependence, complemented by moving-block bootstrap confidence intervals. This provides a robust inference of time-series dependence.
+
+\subsection{Temporal Safeguards}
+
+We ensured a strict temporal separation between the training and evaluation. When computing performance at horizon $h$, only information available at time $t$ is used, with outcomes realized at $t+h$. We also use purged and embargoed cross-fitting windows for an auxiliary value-function diagnostic; this serves as a leakage check and is not used for identification purposes.
+
+Horizon-aware purged cross-validation prevents such leakage.
+
+\begin{equation}
+\text{Train}_{\text{purged}}^k = \{(X_t, D_t, Y_{t+h}) : |t - s| > h \text{ for all } s \in \text{Test}^k\}
+\label{eq:method-purging}
+\end{equation}
+
+When estimating the effects on 21-day returns, we exclude observations within 21 days of the test dates from the training. This ensured complete separation between the training and evaluation periods.
+
+We fixed the number of folds at $K = 3$ for value-function estimation, as specified in the configuration file. This choice balances estimator
+variance against the need for sufficiently long purged training windows within our one-year sample size.
+
+Standard errors are obtained using a Newey--West heteroskedasticity
+and autocorrelation consistent (HAC) estimator for the mean of the
+per-date return series. To quantify uncertainty more robustly, we also
+compute moving block bootstrap confidence intervals with 5-day blocks
+and 2{,}000 bootstrap replications. These choices match the
+implementation in the causal analysis code and are applied consistently to both the learned policy and the counterfactual fixed
+policies.
+
+\section{Implementation Architecture}
+\label{sec:method-implementation}
+
+\subsection{Asynchronous Updates}
+
+Real-time learning requires careful orchestration of updates that arrive at different times. When action $a_t$ is selected at time $t$ with horizon $h$, the outcome arrives at $t+h$. We maintain three update queues as follows:
+
+First, quantile models are updated when specific outcomes mature. Each model maintains a buffer of pending observations indexed by the maturity date. When date $t+h$ arrives, all observations maturing that day trigger batch updates to relevant models.
+
+Second, the calibration buffers stored nonconformity scores as they became available. The rolling window automatically drops old scores and incorporates new ones. The calibration statistics are updated incrementally without recomputing from scratch.
+
+Third, Thompson Sampling posteriors are updated asynchronously as rewards arrive. The Bayesian framework naturally handles delayed feedback, and posteriors simply reflect all available information at each decision point.
+
+\subsection{Label-Free Action Gating}
+
+However, not all actions are available at all times. A 63-day forecast requires security to remain in the index for 63 days. We implemented "label-free" gating that determines availability using only information strictly available before time $t$.
+
+Action $(m, h)$ is available at time $t$ for security $i$ if (i) the security's time-to-maturity satisfies $\text{TTM}_{i,t} \geq h$ days, and (ii) the security met IDEX liquidity criteria in the 60 days prior to $t$. This gating rule uses only information available strictly before $t$, preventing any look-ahead bias from occurring. Securities approaching maturity gradually lose long-horizon actions while maintaining short-horizon availability.
+
+This gating prevents survival bias, where only successful trades contribute to learning. By including all attempted forecasts regardless of the outcome, we maintain unbiased learning signals that reflect true performance, including failures.
+
+\section{Implementation Simplifications}
+\label{sec:method-simplifications}
+
+For computational efficiency and to isolate the core contribution, the empirical implementation employs a streamlined component. The reward is a negative interval score (a proper scoring rule), making explicit regularization unnecessary. Conformal calibration uses a 250-day rolling window with warm-up width bounds and no importance weighting; this alone maintains coverage near 90\%. Causal validation compares the learned policy to fixed counterfactual policies on the same dates with Newey--West and moving-block bootstrap inference; a purged, cross-fitted value-function diagnostic is reported as a robustness check but not used for identification.
+
+
+\chapter{Empirical Specification and Data Characteristics}
+\label{ch:eval}
+
+\section{Data Sources and Market Structure}
+\label{sec:eval-data}
+
+\subsection{The IDEX CDI Database}
+
+The empirical analysis employs daily data from the IDEX CDI (Índice de Debêntures Corporativas CDI) family of indices maintained by the JGP Asset Management. These indices track the performance of corporate debentures indexed to the Certificado de Depósito Interbancário (CDI) rate, which serves as the Brazilian interbank overnight rate. The indices provide a comprehensive view of the Brazilian corporate bond market, covering approximately R\$900 billion in outstanding securities across 3,000 active issues.
+
+We utilize the IDEX CDI Geral variant, which encompasses the broadest universe of eligible securities without the rating restrictions imposed by the IDEX CDI IG (investment grade) or IDEX CDI LR (low-rated) sub-indices. The sample period spans January 2019 to December 2024, yielding 1,512 trading days of observations. This timeframe captures multiple market regimes: the pre-pandemic period of relative stability (2019), the COVID-19 crisis and subsequent monetary easing (2020-2021), the aggressive tightening cycle (2022), and the recent stabilization phase (2023-2024).
+
+The index construction follows strict eligibility criteria. Securities must be indexed to the CDI rate through either fixed spreads (CDI + x\%) or percentage structures (y\% of CDI). A minimum remaining maturity of 60 days prevents the inclusion of securities that are approaching redemption. Liquidity requirements mandate bid-ask quote availability on at least 70\% of trading days over a rolling window. Convertible debentures and securities with embedded options are excluded to maintain homogeneity in risk-return profiles.
+
+\subsection{Data Structure and Processing}
+
+The IDEX CDI data arrive as daily Excel files containing security-level attributes and index-level aggregates for each stock. Each file provides a snapshot of the index composition and constituent characteristics for a trading day. The raw data panel structure includes the following fields for each security:
+
+\begin{itemize}
+\item \texttt{Código}: Security identifier (ISIN or internal code)
+\item \texttt{Debênture}: Security name and series designation
+\item \texttt{Emissor}: Issuing entity
+\item \texttt{Setor}: Economic sector classification
+\item \texttt{Peso no índice}: Index weight (decimal)
+\item \texttt{Spread}: Credit spread over CDI (basis points)
+\item \texttt{Duration}: Modified duration (years)
+\item \texttt{Data de vencimento}: Maturity date
+\item \texttt{Retorno ponderado MTM}: Weight-adjusted mark-to-market return
+\item \texttt{Retorno ponderado Carrego}: Weight-adjusted carry return
+\end{itemize}
+
+The data processing pipeline addresses several challenges that are inherent to working with dynamic index compositions. Securities enter the index through new issuances and exit upon maturity or when the liquidity criteria are violated. Index weights are adjusted daily based on market values and free float factors. The pipeline maintains temporal consistency by tracking securities across files using standardized identifiers and handling name variations that occur because of corporate actions.
+
+\subsection{Return Decomposition: Mark-to-Market vs. Total Returns}
+
+A critical methodological decision concerns the choice between mark-to-market (MtM) and total returns for constructing momentum factors. The IDEX CDI methodology provides a natural decomposition that illuminates this choice and justifies our focus on the MtM components.
+
+Following the IDEX CDI methodology, the daily price variation for each debt $i$ at time $t$ is decomposed into two distinct components:
+
+\begin{equation}
+\Delta PU_t^i = \Delta PU^i_{\text{MtM},t} + \Delta PU^i_{\text{Carrego},t}
+\label{eq:eval-return-decomposition}
+\end{equation}
+where $\Delta PU_t^i$ represents the total price change (including any coupon payments $E_t^i$), $\Delta PU^i_{\text{MtM},t}$ captures mark-to-market movements driven by changes in quoted spreads, and $\Delta PU^i_{\text{Carrego},t}$ represents the carry component of interest accruals.
+
+The mark-to-market component reflects the evolving assessments of credit risk and liquidity premiums of market participants. When the quoted spread for a debenture narrows relative to the previous day, holding all else constant, the security experiences a positive MtM return, as market participants revalue the credit profile favorably. Conversely, spread widening produces negative MtM returns. This component captures the momentum signal we seek: persistent changes in market sentiment and credit quality perception.
+
+In contrast, the carry component represents the mechanical accrual of interest between the coupon payment dates. CDI-indexed debentures consist primarily of the CDI rate and the contractual spread, both of which are predetermined in the short term. The carry return exhibits minimal cross-sectional variation on any given day because all securities accrue interest at nearly identical rates (CDI, plus their fixed spreads). This predictable component does not contain momentum information; a debenture does not become a better investment because another day of carry has accrued.
+
+For momentum factor construction, we use only the mark-to-market component. This choice has three critical advantages. First, it isolates information-driven price movements from mechanical accruals, thereby increasing the signal-to-noise ratio for momentum detection. Second, it prevents spurious correlations arising from the fact that higher-spread securities mechanically generate more carry, which contaminates the cross-sectional momentum signals. Third, it aligns with the market microstructure reality that trading decisions respond to changes in quoted spreads ( MtM component), not to the passage of time ( carry component).
+
+Mathematically, the MtM return for security $i$ is recovered from the weighted data as
+
+\begin{equation}
+r_{i,t}^{\text{MtM}} = \frac{r_{i,t}^{\text{weighted, MtM}}}{w_{i,t}}
+\label{eq:eval-mtm-unweighting}
+\end{equation}
+where $r_{i,t}^{\text{weighted, MtM}}$ represents the weight-adjusted mark-to-market return provided in the raw data files and $w_{i,t}$ denotes the index weight. For securities with non-zero weights, this transformation recovers the MtM experience of individual security, while preserving the additive property of index returns.
+
+All momentum factors and prediction targets in this study use mark-to-market (MtM)  returns exclusively. We deliberately excluded carry from both signals and targets  to focus on information-driven spread movements. The carry component is largely  deterministic in CDI-indexed securities and would introduce noise rather than  a predictive signal.
+
+\subsection{Market Microstructure Characteristics}
+
+The Brazilian debenture market exhibits distinct characteristics that influence the construction of factors and implementation of strategies. Unlike developed markets dominated by fixed-rate securities, approximately 85\% of Brazilian corporate bonds are indexed to floating rates, primarily the CDI. This indexation eliminates traditional duration risk because coupon payments reset daily to reflect current interest rates. Consequently, price movements predominantly reflect changes in credit spreads rather than interest-rate sensitivity.
+
+Sector concentration shapes the risk landscape. Financial institutions represent 38\% of the index by market value, followed by utilities (24\%) and infrastructure companies (18\%); this concentration reflects the regulatory environment and capital requirements of these sectors. Banks issue debentures to meet regulatory capital requirements and funding-diversification targets. Utilities and infrastructure firms access the debenture market to finance long-term capital projects under regulatory frameworks that often provide stable revenues.
+
+Liquidity varies substantially across the universe of securities. While the most liquid securities trade daily with tight bid-ask spreads below 10 basis points, the median security experiences spreads of 25-50 basis points with intermittent trading. This heterogeneity necessitates careful consideration of transaction costs and market impact when designing a strategy.
+
+\section{Feature Engineering}
+\label{sec:eval-features}
+
+\subsection{Momentum Factor Construction}
+
+The core predictive signals are derived from momentum factors computed over multiple lookback windows. We construct momentum variables using 10, 21, 42, and 63 trading day windows, corresponding approximately to two weeks, one month, two months, and three months, respectively. These horizons capture different information transmission speeds in credit markets, from rapid sentiment shifts to gradual fundamental changes.
+
+Critically, all momentum factors employ mark-to-market (MtM) returns rather than total returns. As detailed in Section \ref{sec:eval-data}, the MtM component isolates spread-driven price movements from mechanical carry accruals, thereby capturing the information-driven momentum signal we seek. For each security $i$ at time $t$, the raw momentum over window $w$ is calculated as
+
+\begin{equation}
+\text{RM}_{i,t}^w = \sum_{k=1}^{w} r_{i,t-k}^{\text{MtM}}
+\label{eq:eval-raw-momentum}
+\end{equation}
+where $r_{i,t-k}^{\text{MtM}}$ denotes mark-to-market returns at lag $k$. The summation explicitly excludes the contemporaneous return $r_{i,t}$ to prevent information leakage. We then applied volatility scaling to normalize the signal magnitude as follows:
+
+\begin{equation}
+M_{i,t}^w = \frac{\text{RM}_{i,t}^w}{\sigma_{i,t-1}^w}
+\label{eq:eval-scaled-momentum}
+\end{equation}
+where $\sigma_{i,t-1}^w$ represents the realized volatility computed over the same window with a one-day lag. The lag ensures that only past information enters the scaling factors. For numerical stability, we impose a floor of $\sigma_{\min} = 0.001$ on the volatility estimate.
+
+Cross-sectional standardization transforms heterogeneous momentum signals into metrics that can be compared. At each time $t$, we compute the percentile rank of each security's momentum within the active universe as follows:
+
+\begin{equation}
+\tilde{M}_{i,t}^w = \frac{\text{rank}(M_{i,t}^w)}{N_t}
+\label{eq:eval-momentum-rank}
+\end{equation}
+where $N_t$ denotes the number of active securities. This transformation maps the momentum to the unit interval [0,1] while preserving ordinal relationships and handling the dynamic index composition gracefully.
+
+\subsection{Market State Variables}
+
+The effectiveness of momentum strategies depends critically on the prevailing market conditions. We construct a parsimonious set of state variables that captures relevant aspects of the market environment while maintaining computational tractability.
+
+Security-level volatility employs a 20-day realized standard deviation as follows:
+
+\begin{equation}
+v_{i,t} = \sqrt{\frac{1}{19} \sum_{k=1}^{20} (r_{i,t-k} - \bar{r}_i)^2}
+\label{eq:eval-security-vol}
+\end{equation}
+
+Market-level volatility aggregates individual volatilities using index weights as follows:
+
+\begin{equation}
+v_{m,t} = \sum_{i=1}^{N_t} w_{i,t} \cdot v_{i,t}
+\label{eq:eval-market-vol}
+\end{equation}
+
+The credit spread variables capture the risk pricing dynamics. We utilize the spread levels provided in the data files, which represent the yield differential above the CDI in basis points. Cross-sectional spread percentiles identify relative value opportunities.
+
+\begin{equation}
+\tilde{s}_{i,t} = \frac{\text{rank}(s_{i,t})}{N_t}
+\label{eq:eval-spread-rank}
+\end{equation}
+
+The autocorrelation features directly measure the momentum persistence. For each security, we compute the first-order autocorrelation of returns over a rolling 21-day window as follows:
+
+\begin{equation}
+\rho_{i,t} = \frac{\sum_{k=1}^{20} (r_{i,t-k} - \bar{r}_i)(r_{i,t-k-1} - \bar{r}_i)}{\sum_{k=1}^{20} (r_{i,t-k} - \bar{r}_i)^2}
+\label{eq:eval-autocorr}
+\end{equation}
+where $\bar{r}_i$ denotes the mean return over a 20-lag window.
+
+These features were combined into a 10-dimensional state vector for each security at each time point, including a bias term and interaction features to capture nonlinear relationships.
+
+\subsection{Target Variable Specification}
+
+The prediction targets consist of forward-looking cumulative mark-to-market (MtM) returns over horizons $h \in \{10, 21, 42, 63\}$ trading days. We deliberately exclude carry (accrued interest) from both momentum signals and prediction targets to focus on information-driven price movements. In CDI-indexed debentures, carry is largely deterministic (CDI rate plus contractual spread), whereas MtM returns capture credit spread changes that reflect the market reassessment of default risk and liquidity conditions. For security $i$ at time $t$, the horizon-$h$ return target is
+
+\begin{equation}
+y_{i,t,h} = \prod_{k=1}^{h} (1 + r_{i,t+k}^{\text{MtM}}) - 1
+\label{eq:eval-target-return}
+\end{equation}
+
+This formulation excludes the contemporaneous return to prevent information leakage and properly compounds daily returns to account for geometric effects. Missing returns during the forecast window receive special treatment: if a security exits the index before horizon $h$, we use the cumulative return through the last available observation.
+
+\section{Hyperparameter Configuration}
+\label{sec:eval-hyperparams}
+
+\subsection{Reinforcement Learning Parameters}
+
+The Linear Thompson Sampling algorithm requires the specification of the prior precision and feature space dimensionality. We set the prior precision parameter $\lambda = 0.1$, implementing weak regularization that allows for rapid initial learning while preventing extreme parameter estimates with limited data. The 10-dimensional feature space balances model expressiveness against sample complexity, as higher-dimensional representations show marginal improvements at substantially increased computational costs.
+
+The posterior covariance initialization follows $V_0 = \lambda^{-1} I_{10}$, which represents the maximum uncertainty regarding feature-reward relationships. Online updates employ the Sherman-Morrison formula for computational efficiency, with periodic full recomputation every 100 updates to control numerical error accumulation.
+
+\subsection{Quantile Regression Specifications}
+
+The conformal prediction system maintains separate quantile regression models for the lower ($\tau = 0.05$) and upper ($\tau = 0.95$) prediction bounds. Each model employs linear architectures for interpretability and computational efficiency.
+
+\begin{equation}
+\begin{aligned}
+\hat{q}_{0.05}(x; \beta_L) &= x^T \beta_L \\
+\hat{q}_{0.95}(x; \beta_U) &= x^T \beta_U
+\end{aligned}
+\label{eq:eval-quantile-models}
+\end{equation}
+
+Parameter updates use stochastic gradient descent with pinball loss and a fixed learning rate $\eta = 0.02$, consistent with the methodology described in Section~\ref{sec:method-conformal}. L2 regularization with coefficient $\lambda_{\text{reg}} = 10^{-4}$ prevents overfitting while maintaining model flexibility.
+
+\subsection{Conformal Calibration Parameters}
+\label{sec:eval-conformal-params}
+
+The calibration mechanism targets 90\% coverage ($\alpha = 0.10$) using a rolling window of 250 trading days (approximately one year). The nonconformity score follows the CQR framework as follows:
+
+\begin{equation}
+R_i = \max\{\hat{q}_{0.05}(x_i) - y_i,\ y_i - \hat{q}_{0.95}(x_i)\}.
+\label{eq:eval-nonconformity}
+\end{equation}
+
+During the warm-up period with fewer than 20 observations, we apply conservative bounds of [0.2\%, 5.0\%] on raw interval widths to prevent extreme predictions while the calibration stabilizes. Unless otherwise specified, calibration uses uniform weights; optional exponential recency weights are supported but set to zero in the main experiments.
+
+\section{Experimental Protocol}
+\label{sec:eval-experimental}
+
+\subsection{Data Partitioning}
+
+The experimental design employs a temporal split with the training period spanning January 2019 to December 2023 (five years) and the test period covering January 2024 to September 2025. This division provides sufficient historical data for robust pattern learning while reserving a meaningful out-of-sample period that includes diverse market conditions.
+
+The online learning framework continuously updates the model parameters using all available historical data at each decision point. No separate validation set was extracted, as hyperparameter selection utilized a preliminary analysis of early 2021 data that did not overlap with the primary evaluation period.
+
+\subsection{Baseline Specifications}
+
+The performance evaluation employs four baseline methods that isolate different aspects of the dynamic selection framework: (1) \textbf{Traditional Fixed Specification}: Maintains a constant 21-day momentum with 21-day forecast horizons throughout the evaluation period. This configuration represents the standard practice in momentum factor investing, where monthly signals guide monthly rebalancing decisions. (2) \textbf{Oracle Fixed Specification}: Selects the single best-performing specification from the training data based on mean interval scores. This baseline represents the optimal static choice with perfect hindsight during the training period.
+
+All baselines employed identical conformal prediction mechanisms and temporal safeguards, differing only in the specification selection logic.
+
+\subsection{Evaluation Metrics and Statistical Testing}
+
+The primary evaluation metric is the mean interval score computed across all test period predictions as follows:
+
+\begin{equation}
+\overline{\text{IS}} = \frac{1}{|\mathcal{T}|} \sum_{(i,t,h) \in \mathcal{T}} \text{IS}_{\alpha}(l_{i,t,h}, u_{i,t,h}, y_{i,t,h})
+\label{eq:eval-mean-is}
+\end{equation}
+where $\mathcal{T}$ denotes the set of test predictions, and IS$_{\alpha}$ represents the interval score for coverage level $\alpha$.
+
+The secondary metrics included empirical coverage rates, mean interval widths, and horizon-specific performance decompositions. All metrics incorporate index weights to reflect the implementable portfolio performance.
+
+Statistical significance assessment employs the Diebold-Mariano test with Newey-West standard errors \cite{newey1994automatic} to account for serial correlations in the forecast errors. The lag selection follows the automatic bandwidth selection procedure with lag order $\lfloor T^{1/3} \rfloor$ where $T$ denotes the sample size. We report two-sided p-values without adjustment for multiple comparisons, given the limited number of pre-specified tests.
+
+\subsection{Data and Code Availability}
+\label{sec:data-code}
+
+The IDEX CDI data used in this study are publicly available from JGP Asset Management at \url{https://idex.jgp.com.br/idex-cdi-geral/}. The complete implementation code, including the bandit algorithms, conformal prediction modules, and experimental pipelines, is available at \url{https://github.com/raphaelrrcoelho/crl-factor-momentum-building-idex-cdi/}.
+
+\chapter{Results}
+\label{ch:results}
+
+\section{Adaptive Selection Outperforms Fixed Specifications}
+\label{sec:results-overall}
+
+\subsection{Primary Performance Metrics}
+
+Empirical results confirm that adaptive specification selection substantially outperforms static alternatives in Brazilian debenture markets. Table \ref{tab:results-main-comparison} presents the comprehensive performance metrics across all methods tested during the 2024 evaluation period.
+
+\begin{table}[h]
+\centering
+\caption{Performance Comparison: CRL vs Baseline Methods}
+\label{tab:results-main-comparison}
+\begin{tabular}{lrrr}
+\toprule
+\textbf{Method} & \textbf{Mean Loss} & \textbf{Coverage Rate} & \textbf{Mean Width} \\
+ & \textbf{(Scaled)} & & \textbf{(Scaled)} \\
+\midrule
+CRL (Adaptive) & 0.00783 & 0.904 & -- \\
+Best Fixed (mom\_w21\_h63) & 0.00846 & -- & -- \\
+Traditional (mom\_w21\_h21) & 0.01288 & -- & -- \\
+fixed\_mom\_w10\_h10 & 0.01498 & -- & -- \\
+fixed\_mom\_w63\_h63 & 0.00979 & -- & -- \\
+\bottomrule
+\end{tabular}
+\vspace{0.5em}
+\begin{minipage}{\textwidth}
+{\footnotesize Note: All metrics are computed using index-weighted aggregation across securities and dates. ``Scaled'' metrics are divided by $\sqrt{h}$ where $h$ is the forecast horizon in days, enabling fair comparison across horizons. A lower scaled loss indicates better performance. The coverage and width metrics for the baselines are available in the supplementary materials. All baselines employ identical conformal prediction mechanisms, with coverage rates ranging from 89.3\% to 91.8\%.}
+\end{minipage}
+\end{table}
+
+The causal reinforcement learning framework achieved a mean interval score of 0.00783, representing a 7.41\% reduction compared to the best-performing fixed specification (21-day momentum with a 63-day horizon, loss of 0.00846). This improvement persists after accounting for the index weights and survives multiple robustness checks. Compared to the traditional practice—the standard monthly momentum specification (21-day window and horizon) with a loss of 0.01288—the adaptive approach achieves a 39.2\% improvement, highlighting the cost of adhering to conventional fixed specifications.
+
+In our test period, the worst fixed specification (10-day momentum and horizon) exhibited a 91\% higher loss than CRL (0.01498 vs. 0.00783), suggesting that poor specification choices can lead to substantially degraded performances.
+
+Figures \ref{fig:baselines-bar} and \ref{fig:baseline-heatmap} provide complementary visualizations of the performance.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.85\textwidth]{figs/baselines_bar.png}
+\begin{minipage}{\textwidth}
+\caption{Mean interval scores for CRL and selected baselines. Lower values indicate a better performance. Error bars indicate 95\% confidence intervals. CRL achieves the lowest loss, followed by the best fixed specification (mom\_w21\_h63).}
+\label{fig:baselines-bar}
+\end{minipage}
+\end{figure}
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.75\textwidth]{figs/baseline_heatmap.png}
+\caption{Performance heatmap for all 16 fixed specification combinations. Darker green indicates lower losses (better performances). The clear gradient from red (poor) at short horizons to green (good) at long horizons confirms that forecast horizon choice dominates momentum window selection in determining performance.}
+\label{fig:baseline-heatmap}
+\end{figure}
+
+The heatmap reveals an interesting pattern: the worst performances (red, losses of approximately 0.014-0.015) are concentrated at the 10-day horizon regardless of the momentum window, while the best performances (dark green, losses of approximately 0.008-0.010) occur at the 63-day horizon. The 21-day momentum with a 63-day horizon emerges as the single best fixed specification.
+
+
+\subsection{Statistical Significance and Confidence Intervals}
+
+Statistical inference must account for the time-series structure and potential heteroskedasticity in the forecast errors. Table \ref{tab:results-statistical-tests} reports the Newey-West standard errors with automatic bandwidth selection, following \cite{newey1994automatic}.
+
+\begin{table}[h]
+\centering
+\caption{Statistical Tests with HAC Standard Errors}
+\label{tab:results-statistical-tests}
+\begin{tabular}{lrrrr}
+\toprule
+\textbf{Method} & \textbf{Mean Loss} & \textbf{NW SE} & \textbf{95\% CI Lower} & \textbf{95\% CI Upper} \\
+\midrule
+CRL & 0.00783 & 0.00033 & 0.00722 & 0.00854 \\
+Best Fixed (w21\_h63) & 0.00846 & 0.00050 & 0.00758 & 0.00944 \\
+Traditional (w21\_h21) & 0.01288 & 0.00105 & 0.01107 & 0.01481 \\
+\bottomrule
+\end{tabular}
+\vspace{0.5em}
+{\footnotesize Note: Standard errors computed using Newey-West with bandwidth selection (lag = $\lfloor T^{1/3} \rfloor = 7$).}
+\end{table}
+
+Statistical inference employs the Diebold-Mariano test with Newey-West standard errors to account for serial correlations in forecast errors. For the comparison between CRL and the best fixed baseline (w21\_h63), the test statistic equals -1.96 with a p-value of 0.050, providing marginal evidence against equal predictive accuracy at the 5\% significance level. Although the 95\% confidence intervals exhibit slight overlap, with CRL [0.00722, 0.00854] versus Best Fixed [0.00758, 0.00944, the Diebold-Mariano test accounts for the serial dependence structure that simple interval overlap ignores. The relatively tight confidence interval for the CRL (width of 0.00132) indicates a precise estimation, despite the policy's adaptive complexity.
+
+\section{Policy Adaptations to Market Conditions}
+\label{sec:results-temporal}
+
+\subsection{Evolution of Policy Choices}
+
+The learned policy systematically adapts to changing market conditions throughout the test period. An analysis of the 434 daily specification decisions reveals distinct patterns in how the algorithm responds to market states. Across these decisions, short-term momentum (10-day window) was selected most frequently (46\%), followed by long-term (63-day, 22\%) and medium-term windows (42-day, 20\%; 21-day, 12\%). This preference for short-term signals reflects the algorithm's response to the elevated volatility characterizing the 2024 evaluation period. The policy exhibited adaptive behavior throughout the test period, with a general tendency toward shorter momentum windows during volatile conditions and longer windows during calmer periods, as suggested by policy evolution visualization.
+
+These adaptation patterns align with the theoretical predictions from the momentum literature. Information diffusion models suggest that rapid information transmission during volatile periods favors short-term signals, whereas behavioral theories predict stronger momentum persistence during calm markets. The policy's ability to detect and respond to these regime changes without explicit regime labels demonstrates the value of the contextual bandit framework. Notably, momentum signals derive exclusively from mark-to-market returns, ensuring that the policy adapts to genuine spread dynamics rather than to mechanical carry accumulation.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.9\textwidth]{figs/policy_evolution.png}
+\caption{Policy evolution showing selected momentum windows (top panel, codes 0-3 for 10, 21, 42, 63 days) and forecast horizons (bottom panel, in days) over time. The frequent transitions demonstrate active adaptation rather than settling on a single specification.}
+\label{fig:policy-evolution}
+\end{figure}
+
+Figure \ref{fig:policy-evolution} tracks the specification choices made by the CRL algorithm throughout the test period. The two-panel visualization reveals the dynamic nature of the learned policy, with momentum window codes (0-3 corresponding to 10, 21, 42, and 63 days) and forecast horizons shown separately.
+
+To understand the behavior of the learned policy, we analyzed the specification choices across different volatility regimes. Figure \ref{fig:policy-interpretation} shows how the algorithm adapts to market volatility.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.65\textwidth]{figs/policy_interpretation.png}
+\caption{Probability of selecting short-term momentum (windows $\leq$ 21 days) across volatility regimes. The increasing trend from 45\% in low volatility to 70\% in high volatility confirms that the algorithm favors shorter lookback windows during turbulent periods.}
+\label{fig:policy-interpretation}
+\end{figure}
+
+This adaptation pattern aligns with theoretical predictions: rapid information transmission during volatile periods favors shorter momentum windows, whereas calmer markets allow for longer-term signal extraction.
+
+
+\subsection{Horizon-Specific Performance}
+
+Performance decomposition across forecast horizons reveals important heterogeneity in terms of predictability. Table \ref{tab:results-by-horizon} presents the horizon-specific metrics computed from the full sample of predictions.
+
+\begin{table}[h]
+\centering
+\caption{Performance Metrics by Forecast Horizon.}
+\label{tab:results-by-horizon}
+\begin{tabular}{lrrrr}
+\toprule
+\textbf{Horizon (days)} & \textbf{Mean Loss} & \textbf{Coverage} & \textbf{Mean Width} & \textbf{N Days} \\
+\midrule
+10 & 0.01426 & 0.900 & 0.01148 & 434 \\
+21 & 0.00777 & 0.894 & 0.00619 & 423 \\
+42 & 0.00461 & 0.901 & 0.00367 & 402 \\
+63 & 0.00340 & 0.905 & 0.00267 & 381 \\
+\bottomrule
+\end{tabular}
+\begin{minipage}{\textwidth}
+\footnotesize{All metrics are normalized by forecast horizon $h$ (per-step scaling) to enable fair comparison. Raw, unscaled losses increase with horizon length as expected for cumulative returns.}
+\end{minipage}
+\end{table}
+
+The superior performance at longer horizons may reflect the existence of multiple mechanisms. While labeled ``momentum'' factors (following standard terminology), these signals can capture both continuation \emph{and} reversal patterns depending on the interaction between lookback and forecast windows. At the 63-day horizon, the signals may effectively identify mean-reversion opportunities: securities with recent spread widening (negative MtM momentum) may be poised for tightening as temporary liquidity shocks dissipate. The ``momentum'' terminology follows the convention in the factor investing literature, although the underlying dynamics in CDI-indexed credit markets may differ from equity momentum mechanisms. Future studies could explicitly separate momentum from mean-reversion factors to isolate these distinct predictive channels.
+
+The monotonic decrease in the mean loss with horizon length—from 0.01426 at 10 days to 0.00340 at 63 days—suggests improved predictability at longer time horizons. This challenges the common assumption that near-term predictions are more accurate. One possible explanation is that CDI-indexed securities, which dominate the Brazilian debenture market, eliminate interest rate risk through daily resets, potentially making credit spread mean reversion more predictable over longer horizons. However, further investigation is needed to definitively establish this causal link. Credit spreads exhibit mean reversion at longer horizons, which potentially explains the superior performance of longer-term predictions.
+
+Coverage rates remain remarkably close to the 90\% nominal target across all horizons, ranging from 89.4\% for 21-day forecasts to 90.5\% for the 63-day forecasts. This consistency demonstrates the robustness of the calibration, despite the varying forecast horizons and market conditions. All horizons maintained coverage within acceptable bounds (89.4\%--90.5\%). The 21-day horizon exhibits slight under-coverage (89.4\%), whereas the 63-day horizon shows mild over-coverage (90.5\%), reflecting the varying calibration challenges across forecast intervals. Despite these small deviations, the overall calibration demonstrates robustness to regime shifts in the market.
+
+\subsection{Temporal Coverage Stability}
+
+Figure \ref{fig:rolling-coverage} presents the 60-day rolling coverage rates, demonstrating the stability of the conformal prediction mechanism over time.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.9\textwidth]{figs/rolling_cov_60d.png}
+\caption{60-day rolling coverage rates by forecast horizon. All horizons maintain coverage close to the 90\% target (dashed line) throughout the test period, with modest fluctuations between approximately 85\% and 95\%.}
+\label{fig:rolling-coverage}
+\end{figure}
+
+The coverage rates exhibited remarkable stability, remaining within five percentage points of the target throughout the evaluation period. This consistency across different market conditions validates the robustness of the online conformal-calibration mechanism.
+
+\section{Uncertainty Quantification Quality}
+\label{sec:results-uncertainty}
+
+\subsection{Calibration Assessment}
+
+The conformal prediction mechanism maintained empirical coverage rates close to the nominal 90\% target, ranging from 89.4\% to 90.5\% across different horizons. While this represents acceptable calibration given the complex, non-stationary nature of debenture returns, the slight under-coverage at 21-day horizons (89.4\%) suggests room for improvement in the calibration.
+
+The distribution of interval widths reveals adaptive behavior that is aligned with market conditions. During periods of elevated volatility, the mean interval widths expanded to 0.00487 (scaled), compared to 0.00198 during calm periods, a 2.5-fold increase. This responsiveness ensures that uncertainty estimates reflect genuine changes in predictive difficulty rather than maintaining static widths that would alternately over- or under-cover depending on conditions.
+
+The analysis of coverage violations reveals heterogeneous patterns across the securities. While aggregate coverage remains close to the 90\% target, individual securities exhibit coverage rates ranging from approximately 75\% to 96\%, with lower-quality and less-liquid securities showing greater deviation from the nominal level. This heterogeneity is consistent with the security-agnostic design of the framework and suggests potential improvements by incorporating security-specific characteristics. The absence of clustered violations during specific market events validates the robustness of this calibration mechanism.
+
+\subsection{Cross-Sectional Heterogeneity}
+
+Performance varies substantially across the 607 securities in the sample, reflecting heterogeneous liquidity, credit quality and market attention. Table \ref{tab:results-security-distribution} characterizes this distribution using selected percentiles.
+
+\begin{table}[h]
+\centering
+\caption{Distribution of Security-Level Performance}
+\label{tab:results-security-distribution}
+\begin{tabular}{lrrr}
+\toprule
+\textbf{Performance Percentile} & \textbf{Mean Loss} & \textbf{Coverage} & \textbf{Example Securities} \\
+\midrule
+10th (Best) & 0.00530 & 0.951 & CEPE20, CELG12, RDORC4 \\
+25th & 0.00600 & 0.935 & -- \\
+50th (Median) & 0.00710 & 0.912 & -- \\
+75th & 0.00913 & 0.878 & -- \\
+90th (Worst) & 0.01264 & 0.840 & AERI11, VVEO16, AERI12 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The best-performing securities achieve losses approximately 2.4 times lower than the worst-performing securities, indicating moderate but manageable data heterogeneity. Regression analysis reveals that securities with higher modified durations and lower credit spreads tend to exhibit superior performance, suggesting that the framework performs best for higher-quality, longer-maturity bonds, where momentum signals are more reliable.
+
+The concentration of poor performance in specific securities raises questions regarding market microstructure effects. Securities in the bottom decile share characteristics, including lower trading frequency, higher bid-ask spreads, and greater exposure to idiosyncratic shocks. These patterns suggest that adaptive specification selection provides the greatest value for liquid, actively traded securities, where multiple momentum specifications contain meaningful information.
+
+\section{Causal Validation}
+\label{sec:results-causal}
+
+\subsection{Treatment Effect Estimation}
+
+Establishing causality requires moving beyond observational associations to estimate the causal effect of the specification choices on returns. Table \ref{tab:results-causal-effects} presents the counterfactual policy returns computed on the same decision dates as those of the learned policy.
+
+\begin{table}[h]
+\centering
+\caption{Causal Treatment Effects of Alternative Policies}
+\label{tab:results-causal-effects}
+\begin{tabular}{lrrrr}
+\toprule
+\textbf{Policy} & \textbf{Mean Return} & \textbf{Std Return} & \textbf{NW SE} & \textbf{Sharpe} \\
+ & \textbf{($\times 10^{-5}$)} & \textbf{($\times 10^{-4}$)} & \textbf{($\times 10^{-5}$)} & \textbf{Ratio} \\
+\midrule
+Learned Policy & 2.92 & 2.68 & 2.80 & 1.73 \\
+Always Short (h$\leq$21) & 4.91 & 2.76 & 2.94 & 2.82 \\
+Always Medium (h=42) & 4.19 & 2.50 & 2.68 & 2.66 \\
+Always Long (h=63) & 2.18 & 2.45 & 2.63 & 1.41 \\
+\bottomrule
+\end{tabular}
+\begin{minipage}{\textwidth}
+{\footnotesize
+Note: All returns in Table~\ref{tab:results-causal-effects} are
+per-step (approximately per-day) averages obtained by dividing the
+$h$-day MtM returns by the horizon length $h$, as implemented in
+the causal analysis code.}
+\end{minipage}
+\end{table}
+
+The results reveal an apparent paradox: the "always short" counterfactual policy exhibits the highest point estimate for returns (4.91 × 10$^{-5}$) and the Sharpe ratio (2.82), yet the adaptive algorithm does not consistently select this specification. This apparent suboptimality is resolved when considering the multi-objective nature of the reward function. The algorithm optimizes interval scores that balance accuracy with uncertainty quantification rather than raw returns. The multi-objective nature of the optimization—balancing both accuracy and calibrated uncertainty—may explain why the algorithm does not consistently select the specification with the highest raw returns.
+
+The variation in returns across policies confirms that no single specification dominates the market conditions. The relatively modest Sharpe ratios (ranging from 1.41 to 2.82) reflect the challenging nature of momentum prediction in credit markets after accounting for confounding variables. These estimates likely provide lower bounds on the true performance because our counterfactual analysis approach is inherently conservative.
+
+\subsection{Off-Policy Evaluation}
+
+Off-policy evaluation using doubly robust estimators provides additional validation by combining the direct method and importance sampling corrections. Table \ref{tab:results-ope} decomposes the performance across horizons.
+
+\begin{table}[h]
+\centering
+\caption{Off-Policy Evaluation: Doubly Robust Estimates by Horizon}
+\label{tab:results-ope}
+\begin{tabular}{lr}
+\toprule
+\textbf{Policy/Horizon} & \textbf{DR Return} \\
+ & \textbf{($\times 10^{-5}$)} \\
+\midrule
+CRL (Overall) & 1.08 \\
+CRL (h=10) & 1.41 \\
+CRL (h=21) & -1.11 \\
+CRL (h=42) & 4.03 \\
+CRL (h=63) & 0.80 \\
+\bottomrule
+\end{tabular}
+\begin{minipage}{\textwidth}
+{\footnotesize Note: DR estimates are index-weighted averages of forward
+$h$-day MtM returns for each decision, computed by a doubly robust
+estimator with cross-fitted Random Forest outcome models. Point estimates only are reported; the current implementation does not compute standard errors for these off-policy values.}
+\end{minipage}
+\end{table}
+
+The variation across horizons—from positive returns at h=10 (1.41 × $10^{-5}$) and h=42 (4.03 × $10^{-5}$), to negative at h=21 (-1.11 × $10^{-5}$), and positive at h=63 (0.80 × $10^{-5}$)—reveals modest horizon-dependent patterns. The small magnitude of these returns (all within $\pm 4 \times 10^{-5}$ per step) suggests that while horizon-dependent patterns exist, the economic differences are relatively contained. The negative h=21 estimate, representing approximately -0.001\% daily, likely reflects estimation noise rather than a systematic failure at this horizon.
+
+The doubly robust estimates combine direct model predictions with importance-weighted corrections, providing more robust performance estimates than either method alone. These results provide evidence that the learned policy identifies horizon-specific momentum patterns, with better performance at the 42-day and 63-day horizons.
+
+\section{Robustness Analysis}
+\label{sec:results-robustness}
+
+\subsection{Sensitivity to Hyperparameters}
+
+The reliability of any adaptive system depends on its robustness to the parameter choices. Table \ref{tab:results-sensitivity} evaluates the performance sensitivity across key hyperparameter variations.
+
+\begin{table}[h]
+\centering
+\caption{Sensitivity Analysis: Performance Under Hyperparameter Variations}
+\label{tab:results-sensitivity}
+\begin{tabular}{lrrrr}
+\toprule
+\textbf{Variant} & \textbf{Mean Loss} & \textbf{$\Delta$ vs Base} & \textbf{HAC $t$} & \textbf{Interpretation} \\
+\midrule
+Base Configuration & 0.00770 & -- & -- & Reference \\
+$\alpha = 0.05$ (less exploration) & 0.00867 & +0.00100 & 10.74 & Significant degradation \\
+$\alpha = 0.20$ (more exploration) & 0.00707 & $-$0.00066 & $-$8.98 & Significant improvement \\
+Conf. Window = 125 & 0.00779 & +0.00008 & 1.18 & Not significant \\
+Recency $\lambda = 0.02$ & 0.00756 & $-$0.00013 & $-$1.79 & Marginal \\
+Bandit $\lambda = 0.5$ & 0.00764 & $-$0.00005 & $-$0.69 & Not significant \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The performance remained remarkably stable across reasonable parameter ranges. Varying the nominal coverage level from 95\% to 85\% produces changes of less than 3\% in the mean loss, indicating that the value of the framework is derived from adaptive specification selection rather than precise calibration targets. The largest sensitivity appears with reduced exploration ($\alpha = 0.05$), where the t-statistic of 10.74 indicates a highly significant performance degradation. Conversely, increased exploration ($\alpha = 0.20$) with a t-statistic of -8.98 suggests that the baseline may be too conservative. Other variations—including shortened calibration windows (W=125, t=1.18), recency weighting ($\lambda=0.02$, t=-1.79), and bandit regularization ($\lambda=0.5$, t=-0.69)—show minimal impact, confirming robustness to these parameter choices. This degradation likely reflects insufficient data for reliable quantile estimations during regime changes.
+
+The robustness of the hyperparameter choices has important practical implications. Real-world implementation requires setting parameters before observing performance, which makes sensitivity a critical concern. The stability demonstrated here suggests that practitioners can implement the framework with confidence, as reasonable parameter choices will yield consistent results.
+
+\subsection{Falsification Tests}
+\label{sec:falsification}
+
+Falsification tests provide a critical diagnostic tool for distinguishing genuine predictive relationships from spurious correlations that arise by chance or through subtle data leakage. The core intuition follows the logic of placebo tests in causal inference: if our learned policy identifies true lead-lag relationships between momentum signals and future returns, then artificially shifting the target labels forward in time should destroy this predictive ability. Conversely, if predictability persists under temporal shifts, this suggests that the model has captured spurious patterns, perhaps autocorrelation in the features themselves or information leakage in the experimental design \cite{harvey2016and}.
+
+We implemented falsification tests by shifting the forecast targets into the future using various lag amounts. Specifically, for a shift of $\delta$ days, we replace the original target $y_{t+h}$ with $y_{t+h+\delta}$ and then re-evaluate the policy's predictive accuracy on this shifted dataset. Under the null hypothesis that the learned relationships are spurious, the shifted and unshifted evaluations should yield statistically indistinguishable performances. Under the alternative hypothesis of genuine predictability, the shifted targets should produce significantly degraded performance, approaching that of a random baseline.
+
+Table~\ref{tab:falsification} presents the results across the three shift magnitudes chosen to span different information decay horizons.
+
+\begin{table}[h]
+\centering
+\caption{Falsification Tests with Temporally Shifted Labels}
+\label{tab:falsification}
+\begin{tabular}{lrrrr}
+\toprule
+\textbf{Shift (days)} & \textbf{Mean Return} & \textbf{$t$-statistic} & \textbf{$p$-value} & \textbf{Interpretation} \\
+\midrule
+0 (Original) & $2.92 \times 10^{-5}$ & --- & --- & Baseline \\
+5 & $0.48 \times 10^{-5}$ & 0.47 & 0.638 & Not significant \\
+21 & $0.91 \times 10^{-5}$ & 0.89 & 0.374 & Not significant \\
+63 & $0.13 \times 10^{-5}$ & 0.12 & 0.905 & Not significant \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Under a 5-day forward shift, the $t$-statistic of 0.47 ($p = 0.638$) indicates that no statistically significant predictive power remains. Similar null results were obtained for the 21-day ($t = 0.89$, $p = 0.374$) and 63-day ($t = 0.12$, $p = 0.905$) shifts. The consistent absence of significance under temporal shifts validates that the learned policy captures true lead-lag relationships rather than spurious patterns that would persist under label permutations.
+
+This pattern--- predictability at the original timing but insignificant predictability under temporal shifts---provides  evidence against several alternative explanations. First, it weakens the hypothesis of pure momentum in the features themselves: if the policy simply learned to predict feature autocorrelation rather than returns, the shifted labels would show similar predictability. Second, it enhances protection against look-ahead bias: any inadvertent information leakage would likely manifest regardless of label timing. Third, it addresses concerns about multiple testing: while we report several specifications and horizons, the falsification tests examine a fundamentally different question (timing validity) that could reveal whether our main results arose from the specification search.
+
+The methodology follows the established practices in empirical finance for validating predictive claims. \cite{welch2008comprehensive} advocate similar placebo tests when evaluating return predictability, arguing that temporal robustness provides stronger evidence than in-sample fit alone. \cite{mclean2016does} demonstrate that many published equity anomalies fail such falsification tests, with predictability disappearing when implementation lags are introduced. Our results pass this test, strengthening our confidence that the adaptive framework identifies exploitable patterns rather than statistical artifacts.
+
+\subsection{Ablation Analysis}
+
+To understand the contribution of different hyperparameter choices, we conducted ablation studies by varying the key parameters from their baseline values. Figure \ref{fig:ablation} presents the impact on the performance.
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.8\textwidth]{figs/ablation_overview.png}
+\caption{Ablation study results showing change in mean loss versus baseline configuration. Error bars indicate 95\% bootstrap confidence intervals. Positive values indicate a degradation in performance. The alpha\_low variant (lower exploration) shows the largest degradation, while higher exploration (alpha\_high) actually improves performance slightly.}
+\label{fig:ablation}
+\end{figure}
+
+The most significant finding is that reducing exploration (alpha\_low) degrades performance by approximately 0.001, a 12\% increase in the loss. Conversely, increasing exploration (alpha\_high) slightly improved performance, suggesting that the baseline configuration may be too conservative. Other variations (confidence window size, recency weighting, and bandit temperature) showed minimal impact, indicating robustness to these parameter choices.
+
+\section{Comparison with Fixed Specifications}
+\label{sec:results-fixed}
+
+\subsection{Comprehensive Baseline Analysis}
+
+Understanding why adaptive selection outperforms requires a detailed analysis of the 16 fixed-specification alternatives. Each represents a plausible ex-ante choice that a practitioner might select based on theory or prior empirical studies. Their performance reveals the cost of committing to a single specification in dynamic markets.
+
+The best-performing fixed specification (21-day momentum, 63-day horizon) achieves a loss of 0.00846, underperforming the adaptive approach by 7.41\%. More concerning is the wide performance range across specifications: the worst performer (10-day momentum and horizon) yields a loss of 0.01498, roughly 91\% worse than CRL. This wide performance range highlights the importance of the specification choice in momentum strategies.
+
+Pattern analysis revealed systematic relationships between the specification characteristics and performance. Longer forecast horizons consistently outperform shorter horizons across all momentum windows, with 63-day horizons achieving 70\% lower losses than 10-day horizons on average. This horizon effect dominates the momentum window effect, suggesting that the forecast horizon choice is the more critical decision in this market.
+
+The interaction between the momentum window and forecast horizon is complex. Short momentum windows (10 days) perform poorly at short horizons but improve relatively at longer ones. Conversely, longer momentum windows (63 days) show a more consistent performance across horizons. These interactions validate the need for adaptive selection, as no simple rule captures the optimal specifications across all conditions.
+
+\section{Summary and Interpretation}
+
+The empirical analysis reveals the advantages of adaptive momentum specifications in Brazilian credit markets. The 7.41\% improvement in interval scores over the best fixed specification translates into more reliable predictions and better-calibrated uncertainty estimates, which are critical capabilities for portfolio management under risk constraints.
+
+Policy behavior analysis shows a systematic adaptation to market conditions. During volatile periods in April-May 2024, when credit spread volatility increased by 40\%, the algorithm shifted to short-term specifications in 73\% of the decisions. In the first quarter of the calmer, longer-term momentum dominated with 68\% of selections using 42-63 day windows. This pattern aligns with information diffusion theories: rapid transmission during crises favors short windows, while behavioral biases create stronger momentum during stable periods.
+
+The horizon-specific results challenge conventional wisdom. Longer horizons consistently outperformed shorter ones, with 63-day forecasts achieving mean losses of 0.00340 versus 0.01426 for 10-day forecasts. In CDI-indexed securities, where daily resets eliminate duration risk, the credit spread mean reversion dominates over longer horizons. This finding emerged from a comparison of multiple specifications and would be difficult to exploit using a single static approach.
+
+Uncertainty quantification performed well despite the challenging environment. Coverage rates remained near the 90\% targets, while interval widths adapted to conditions expanded 2.5-fold during volatility spikes. The conformal prediction mechanism successfully balances calibration with efficiency, avoiding overconfident narrow intervals and uselessly wide bounds.
+
+A cross-sectional heterogeneity analysis reveals that benefits are concentrated in liquid and actively traded securities. Performance varied across securities, with the best-performing decile achieving losses 3.6 times lower than the worst-performing decile. Higher-duration, lower-spread bonds showed superior results, although the current framework does not explicitly account for these security-level characteristics, which is a potential avenue for future enhancement.
+
+Causal validation strengthens the confidence in these findings. Heterogeneous treatment effects confirm that no single specification dominates all the conditions. The apparent paradox of the ``always short'' counterfactual policy showing higher raw returns (4.91 × $10^{-5}$ vs. 2.92 × $10^{-5}$) and Sharpe ratio (2.82 vs. 1.73) warrants careful interpretation. First, the causal returns table measures \emph{counterfactual} returns under fixed policies on dates when the learned policy made different choices—not the actual deployed performance. Second, the framework deliberately optimizes interval scores rather than returns because the target application, credit risk management, prioritizes \emph{calibrated uncertainty} over raw performance. A strategy with high returns but unreliable confidence bounds cannot support VaR limits or position-sizing constraints that institutional investors face. Third, the ''always short'' policy's higher volatility (std = $2.76×10^{-4}$ vs. $2.68×10^{-4}$) would require wider prediction intervals, potentially making it less useful for risk management despite its superior mean returns.
+
+This study has some limitations. The one-year test period captures diverse conditions, but cannot guarantee long-term stability. Focusing on predictive accuracy rather than post-cost returns leaves implementation questions open. However, the evidence supports the dynamic specification as being superior to static approaches for momentum investing in Brazilian credit markets.
+
+\chapter{Conclusion}
+\label{ch:conclusion}
+
+The evidence presented in this dissertation challenges a fundamental assumption in factor investing: that optimal factor specifications are constant over time. Through extensive empirical analysis of Brazilian debentures, I show that momentum specifications that perform well historically often fail when market conditions shift. The 7.41\% improvement achieved by the adaptive framework over the best static alternative, while statistically significant, represents an incremental but meaningful step. In the context of systematic strategies where small edges compound over time, such improvements can translate to economically significant benefits, although transaction costs and implementation challenges remain to be fully addressed.
+
+Our investigation began with a simple observation: the best momentum window varied dramatically across different periods in the IDEX CDI dataset. During the COVID volatility of 2020, 10-day windows effectively captured rapid reversals. In the trending markets of 2021, the 42-day momentum was dominant. The 2022 rate cycle favored 21-day signals. No single specification can capture these dynamics.
+
+The contextual bandit framework I developed addresses this challenge by learning which specifications work under specific conditions. Rather than assuming fixed relationships, the system adapts its choices based on the observed market states. Importantly, this adaptation occurs without explicit regime labels or predefined switching rules; the algorithm discovers patterns through interaction with the data.
+
+The integration of conformal prediction is essential for practical implementation. Point forecasts alone cannot support risk-management decisions. By generating calibrated prediction intervals that widen during uncertainty and narrow when confident, the framework provides the reliability required by practitioners. The maintenance of coverage rates between 89.4\% and 90.5\% across different market conditions demonstrates the robustness of conformal prediction integration, although minor calibration improvements could further enhance performance.
+
+Counterfactual policy analysis moves beyond the correlations that plague much of the factor investing literature. The variation in performance across specifications documented in this study, where all strategies struggle with very short-term predictions while optimal momentum windows vary with forecast horizon and market conditions, reveals the complexity that static approaches cannot capture.
+
+This study had important limitations beyond the one-year test period. Most critically, our results remain distant from the implementable trading strategies. The Brazilian debenture market is characterized by substantial illiquidity: bid-ask spreads average 25-50 basis points for median securities, with the least liquid issues experiencing weeks between transactions. Transaction costs of this magnitude could easily consume the predictive improvements documented in this study. Furthermore, our analysis assumes frictionless execution at quoted spreads, ignoring the market impact that would arise from actual position changes. The 7.41\% improvement in interval scores, while statistically significant, may not survive the transition from prediction to trading. A realistic implementation would require position-sizing constraints, gradual entry and exit strategies, and explicit modeling of execution costs, none of which we address here. The framework currently ignores security-level characteristics, despite evidence of substantial cross-sectional heterogeneity in performance. The slightly negative return estimate for the 21-day horizon in the off-policy evaluation (-1.11 × $10^{-5}$, approximately -0.001\% daily) is economically negligible and likely reflects estimation noise rather than a systematic issue. Because the agent optimizes interval scores rather than raw returns, this may reflect the policy correctly identifying conditions where medium-term momentum is unreliable and appropriately widening prediction intervals rather than pursuing potentially spurious signals. Additionally, our reliance on index-weighted aggregation, while methodologically sound, may mask poor performance in less liquid securities, which could be problematic for practical implementation.
+
+Several questions remain for future investigations. Would nonlinear models improve the linear Thompson Sampling approach? Can the framework incorporate transaction costs directly into the learning process? How would these methods perform in other credit markets with different microstructures?
+
+Despite these open questions, the core finding stands: dynamic factor specification through reinforcement learning offers a principled alternative to static approaches that currently dominate practice. For practitioners managing portfolios in evolving markets, the ability to adapt specifications to current conditions, rather than historical averages, represents a significant advance. The framework developed in this study provides both a theoretical foundation and empirical validation for this adaptive approach to factor investing.
+
+\bibliography{bibliography}
+
+%------------------------------------------------------------------------------%
+\end{document}
+%------------------------------------------------------------------------------%

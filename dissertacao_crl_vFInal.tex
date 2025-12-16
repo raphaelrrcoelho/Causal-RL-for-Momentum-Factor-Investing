@@ -1035,11 +1035,11 @@ The robustness of the hyperparameter choices has important practical implication
 \subsection{Falsification Tests}
 \label{sec:falsification}
 
-Falsification tests provide a critical diagnostic tool for distinguishing genuine predictive relationships from spurious correlations that arise by chance or through subtle data leakage. The core intuition follows the logic of placebo tests in causal inference: if our learned policy identifies true lead-lag relationships between momentum signals and future returns, then artificially shifting the target labels forward in time should destroy this predictive ability. Conversely, if predictability persists under temporal shifts, this suggests that the model has captured spurious patterns, perhaps autocorrelation in the features themselves or information leakage in the experimental design \cite{harvey2016and}.
+Falsification tests provide a critical diagnostic tool for distinguishing genuine predictive relationships from spurious correlations that arise by chance or through subtle data leakage. The core intuition follows the logic of placebo tests in causal inference: if our learned policy identifies true lead-lag relationships between momentum signals and future returns, then artificially shifting the target labels forward in time should destroy this predictive ability. Conversely, if predictability persists under temporal shifts, this suggests that the model has captured spurious patterns, perhaps autocorrelation in the features themselves or information leakage in the experimental design \citep{harvey2016and}.
 
-We implemented falsification tests by shifting the forecast targets into the future using various lag amounts. Specifically, for a shift of $\delta$ days, we replace the original target $y_{t+h}$ with $y_{t+h+\delta}$ and then re-evaluate the policy's predictive accuracy on this shifted dataset. Under the null hypothesis that the learned relationships are spurious, the shifted and unshifted evaluations should yield statistically indistinguishable performances. Under the alternative hypothesis of genuine predictability, the shifted targets should produce significantly degraded performance, approaching that of a random baseline.
+We implemented falsification tests by shifting the forecast targets into the future using various lag amounts. Specifically, for a shift of $\delta$ days, we replace the original target $y_{t+h}$ with $y_{t+h+\delta}$ and then re-evaluate the policy's returns on this shifted dataset. Under the null hypothesis that the learned relationships are spurious, the shifted and unshifted evaluations should yield statistically indistinguishable performances. Under the alternative hypothesis of genuine predictability, the shifted targets should systematically degrade performance.
 
-Table~\ref{tab:falsification} presents the results across the three shift magnitudes chosen to span different information decay horizons.
+Table~\ref{tab:falsification} presents the results across three shift magnitudes chosen to span different information decay horizons.
 
 \begin{table}[h]
 \centering
@@ -1050,18 +1050,20 @@ Table~\ref{tab:falsification} presents the results across the three shift magnit
 \textbf{Shift (days)} & \textbf{Mean Return} & \textbf{$t$-statistic} & \textbf{$p$-value} & \textbf{Interpretation} \\
 \midrule
 0 (Original) & $2.92 \times 10^{-5}$ & --- & --- & Baseline \\
-5 & $0.48 \times 10^{-5}$ & 0.47 & 0.638 & Not significant \\
-21 & $0.91 \times 10^{-5}$ & 0.89 & 0.374 & Not significant \\
-63 & $0.13 \times 10^{-5}$ & 0.12 & 0.905 & Not significant \\
+5 & $2.25 \times 10^{-5}$ & 0.72 & 0.470 & Not significant \\
+21 & $0.84 \times 10^{-5}$ & 0.30 & 0.763 & Not significant \\
+63 & $-2.97 \times 10^{-5}$ & $-$0.63 & 0.527 & Not significant \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-Under a 5-day forward shift, the $t$-statistic of 0.47 ($p = 0.638$) indicates that no statistically significant predictive power remains. Similar null results were obtained for the 21-day ($t = 0.89$, $p = 0.374$) and 63-day ($t = 0.12$, $p = 0.905$) shifts. The consistent absence of significance under temporal shifts validates that the learned policy captures true lead-lag relationships rather than spurious patterns that would persist under label permutations.
+The results revealed a monotonic degradation pattern that supports the hypothesis of genuine predictability. The baseline policy return of $2.92 \times 10^{-5}$ per step decreases progressively with increasing shift magnitude: to $2.25 \times 10^{-5}$ at 5 days (a 23\% reduction), to $0.84 \times 10^{-5}$ at 21 days (a 71\% reduction), and ultimately reverses sign to $-2.97 \times 10^{-5}$ at 63 days. This systematic deterioration, culminating in sign reversal, demonstrates that the learned patterns are temporally specific rather than artifacts that would persist regardless of label timing.
 
-This pattern--- predictability at the original timing but insignificant predictability under temporal shifts---provides  evidence against several alternative explanations. First, it weakens the hypothesis of pure momentum in the features themselves: if the policy simply learned to predict feature autocorrelation rather than returns, the shifted labels would show similar predictability. Second, it enhances protection against look-ahead bias: any inadvertent information leakage would likely manifest regardless of label timing. Third, it addresses concerns about multiple testing: while we report several specifications and horizons, the falsification tests examine a fundamentally different question (timing validity) that could reveal whether our main results arose from the specification search.
+The $t$-statistics for the shifted returns confirm that no statistically significant predictive power remains once temporal alignment is disrupted. The 5-day shift yields $t = 0.72$ ($p = 0.470$), the 21-day shift yields $t = 0.30$ ($p = 0.763$), and the 63-day shift yields $t = -0.63$ ($p = 0.527$). This pattern, positive returns at the original timing but progressively degraded and ultimately reversed returns under temporal shifts, provides evidence against several alternative explanations.
 
-The methodology follows the established practices in empirical finance for validating predictive claims. \cite{welch2008comprehensive} advocate similar placebo tests when evaluating return predictability, arguing that temporal robustness provides stronger evidence than in-sample fit alone. \cite{mclean2016does} demonstrate that many published equity anomalies fail such falsification tests, with predictability disappearing when implementation lags are introduced. Our results pass this test, strengthening our confidence that the adaptive framework identifies exploitable patterns rather than statistical artifacts.
+First, it weakens the hypothesis of pure momentum in the features themselves: if the policy simply learned to predict feature autocorrelation rather than returns, the shifted labels would show similar predictability. Second, it enhances protection against look-ahead bias: any inadvertent information leakage would likely manifest regardless of label timing. Third, it addresses concerns about multiple testing: while we report several specifications and horizons, the falsification tests examine a fundamentally different question (timing validity) that could reveal whether our main results arise from the specification search.
+
+The methodology follows established practices in empirical finance for validating predictive claims. \cite{welch2008comprehensive} advocate similar placebo tests when evaluating return predictability, arguing that temporal robustness provides stronger evidence than in-sample fit alone. \cite{mclean2016does} demonstrate that many published equity anomalies fail such falsification tests, with predictability disappearing when implementation lags are introduced. Our results exhibit the expected pattern of degradation under temporal misalignment, strengthening the confidence that the adaptive framework identifies genuine lead-lag relationships rather than statistical artifacts.
 
 \subsection{Ablation Analysis}
 

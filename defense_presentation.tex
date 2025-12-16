@@ -105,7 +105,6 @@
       \begin{itemize}
         \item Fixed specifications from backtests
         \item 21-day momentum, 21-day horizon
-        \item Industry standard for decades
       \end{itemize}
     \end{column}
     \begin{column}{0.48\textwidth}
@@ -113,7 +112,6 @@
       \begin{itemize}
         \item Markets are \alert{non-stationary}
         \item Optimal specification \textit{changes} over time
-        \item No theoretical guidance on when
       \end{itemize}
     \end{column}
   \end{columns}
@@ -1121,7 +1119,7 @@
   
   \vspace{0.5em}
   
-  \textbf{Apparent Paradox:} ``Always Short'' has higher returns and Sharpe ratio!
+  \textbf{Apparent Paradox:} ``Always Short'' has higher returns and Sharpe ratio.
   
   \vspace{0.3em}
   
@@ -1134,28 +1132,28 @@
 \end{frame}
 
 % -----------------------------------------------------------------------------
+
 \begin{frame}{Falsification Tests}
 
-  \textbf{Logic:} If patterns are genuine, they should \textbf{disappear} when we break causality.
+  \textbf{Logic:} If patterns are genuine, they should \textbf{degrade} when we break temporal alignment.
   
   \vspace{0.5em}
   
-  \textbf{Procedure:} Shift labels by $\pm k$ days to destroy temporal structure.
+  \textbf{Procedure:} Shift labels by $+\delta$ days to destroy lead-lag structure.
   
   \vspace{0.5em}
   
   \begin{table}
     \centering
     \small
-    \begin{tabular}{lcc}
+    \begin{tabular}{lrrr}
       \toprule
-      \textbf{Label Shift} & \textbf{Improvement vs.\ Fixed} & \textbf{Significant?} \\
+      \textbf{Label Shift} & \textbf{Mean Return ($\times 10^{-5}$)} & \textbf{$t$-stat} & \textbf{Significant?} \\
       \midrule
-      None (actual) & 7.41\% & Yes ($p = 0.05$) \\
-      $+5$ days & 1.2\% & No \\
-      $-5$ days & 0.8\% & No \\
-      $+10$ days & -0.3\% & No \\
-      $-10$ days & 0.5\% & No \\
+      None (actual) & 2.92 & --- & Baseline \\
+      $+5$ days & 2.25 ($-$23\%) & 0.72 & No \\
+      $+21$ days & 0.84 ($-$71\%) & 0.30 & No \\
+      $+63$ days & $-$2.97 (reversed) & $-$0.63 & No \\
       \bottomrule
     \end{tabular}
   \end{table}
@@ -1163,7 +1161,7 @@
   \vspace{0.5em}
   
   \begin{alertblock}{Conclusion}
-    Performance advantage \textbf{vanishes} under temporal shifts, confirming genuine lead-lag relationships, rather than spurious patterns.
+    Monotonic degradation with \textbf{sign reversal} at 63 days confirms temporally specific patterns, not spurious correlations.
   \end{alertblock}
 \end{frame}
 
@@ -1252,7 +1250,6 @@
   \begin{itemize}
     \item Higher modified duration
     \item Lower credit spread
-    \item Higher trading frequency
   \end{itemize}
   
   \vspace{0.3em}
